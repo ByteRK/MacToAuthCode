@@ -115,7 +115,9 @@ export function sha256File(path: string): string {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
 }
 
-const DATA_DIR = resolve(process.cwd(), 'data')
+// Tests can point at a read-only legacy snapshot when the working copy does not ship data/.
+// The default stays the repository data/ directory; without either, real-snapshot tests skip.
+const DATA_DIR = resolve(process.env.AUTH_TEST_DATA_DIR ?? join(process.cwd(), 'data'))
 
 /** Copies the real database (including WAL/SHM) into a temp dir. The source files are never opened. */
 export function copyRealDatabase(destDir: string, options: { archive?: boolean } = {}) {

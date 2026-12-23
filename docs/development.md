@@ -56,6 +56,8 @@ yarn start          # node --experimental-sqlite dist/server/main.js
 
 **最新结果（2026-12-24 01:27:51，`artifacts/vitest-full.log`）**：`yarn test` **19 文件 / 95 用例全部通过**（耗时 5.22s）。分类：既有回归 11 文件 43 项 + 新增 8 文件 52 项（`records-api` 由 12 增至 14）。
 
+> **干净克隆 / CI 注意**：CI 的 checkout 不包含被忽略的 `data/`；两个依赖本机真实快照的用例（`db-migration.test.ts` 的“真实数据副本”、`records-api.test.ts` 的“真实 audit-2026-08.db”）使用 `it.skipIf` 自动跳过，CI 结果为 **93 passed + 2 skipped**（19 文件，退出码 0）。本地有 `data/` 时 95 项全部运行并通过；也可用 `AUTH_TEST_DATA_DIR` 指向只读快照副本。不要为了“全绿数字”移除这两个跳过保护或把生产数据提交进仓库。
+
 | 测试文件 | 用例 | 锁定内容 |
 |---|---:|---|
 | `device-api.test.ts` | 7 | 冻结设备接口兼容：FIFO、复用、PID 隔离、停止分发、表单/query/文本/XML、CORS |
@@ -63,8 +65,8 @@ yarn start          # node --experimental-sqlite dist/server/main.js
 | `admin-api.test.ts` | 4 | 旧后台安全：操作密码独立、编辑/解绑/删除、唯一冲突等 |
 | `excel-import.test.ts` | 4 | 模板三列、预览/重复、导入、偏小 dimension、默认 PID 规则 |
 | `import-batch.test.ts` | 7 | 250 行仅 1 摘要、3 类重复、同批合并、失败批次、事务回滚、`runKey` 幂等/失败重放、旧构造兼容 |
-| `records-api.test.ts` | 14 | 管理鉴权与新接口 401；**9 条旧端点已登录访问 404（未登录访问 `/api/admin/*` 仍先 401，含已移除路径；独立包冒烟验证）**；allocations 查询/排序/分页/facets；真实归档 4309→2310 与归档列表；batch 列表/详情/行；配置驱动导出、`exports/assigned`/`exports/pid-remarks`/`imports/template`；**别名移除**（`page_size`/单数 `action` 忽略）；**imports camelCase only + fileName 回退**；错误码 |
-| `db-migration.test.ts` | 9 | v2→v3 迁移/回填/幂等、checksum 篡改、失败回滚+重试、备份失败中止、fresh 链、无 `schema_meta`、**真实 `data/` 副本**、结构修复、CLI status/migrate/restore |
+| `records-api.test.ts` | 14 | 管理鉴权与新接口 401；**9 条旧端点已登录访问 404（未登录访问 `/api/admin/*` 仍先 401，含已移除路径；独立包冒烟验证）**；allocations 查询/排序/分页/facets；真实归档 4309→2310 与归档列表（无 `data/` 时 skipIf）；batch 列表/详情/行；配置驱动导出、`exports/assigned`/`exports/pid-remarks`/`imports/template`；**别名移除**（`page_size`/单数 `action` 忽略）；**imports camelCase only + fileName 回退**；错误码 |
+| `db-migration.test.ts` | 9 | v2→v3 迁移/回填/幂等、checksum 篡改、失败回滚+重试、备份失败中止、fresh 链、无 `schema_meta`、**真实 `data/` 副本（无 `data/` 时 skipIf）**、结构修复、CLI status/migrate/restore |
 | `record-config.test.ts` | 4 | 共享资源完整、唯一键、渲染器已登记、动作元数据、导出字段路径 |
 | `merge-records.test.ts` | 4 | 操作记录自动刷新按 key 合并、新批次入顶、页边界、升降序 |
 | `auth-redirect.test.ts` | 2 | 登录后 redirect 仅站内，拒绝协议相对/反斜杠/登录循环 |
@@ -179,7 +181,7 @@ node scripts/verify-form-alignment.mjs
 | 项 | 状态 |
 |---|---|
 | 版本 / 分支 | `2.1.0`（计划 tag `v2.1.0`）/ `master`；提交、推送与标签状态以 `git` 为准（本文不写死；发版前按 [../.agents/git-release.md](../.agents/git-release.md) 核对 `git status`/diff，只提交源代码、测试、文档、`.agents/` 与必要脚本） |
-| 最新验证 | `yarn test` **19 文件 / 95 用例**（01:27:51，`artifacts/vitest-full.log`）；`yarn typecheck` 通过（Lead 01:27 后验证；`artifacts/typecheck.log` 仍是 00:50 旧记录）；`yarn build`（01:28，`dist/public` 01:28:10 / `dist/server` 01:28:11，含 `2.1.0` 与 D-15）；冻结接口 `ok:true`（01:27:57）；**E2E 第 4 轮 79/79 PASS**（2.1.0 构建 + 只读基线源；runId `full-20261224-012818`，01:28:18–01:35:25；0 defects、1 warning A11Y-09；axe 5 页 0 violations）；历史三轮 79/79（00:19 构建，D-15 前）与几何 13/13（00:52）作为沿革保留 |
+| 最新验证 | `yarn test` **19 文件 / 95 用例**（本地含 `data/`，01:44 复跑；`artifacts/vitest-full.log`；干净克隆/CI 为 93 passed + 2 skipped）；`yarn typecheck` 通过（01:37 复跑，`artifacts/typecheck.log` 已更新）；`yarn build`（01:28，`dist/public` 01:28:10 / `dist/server` 01:28:11，含 `2.1.0` 与 D-15；01:36 打包时同源码重建）；冻结接口 `ok:true`（01:37 复跑）；**E2E 第 4 轮 79/79 PASS**（2.1.0 构建 + 只读基线源；runId `full-20261224-012818`，01:28:18–01:35:25；0 defects、1 warning A11Y-09；axe 5 页 0 violations）；历史三轮 79/79（00:19 构建，D-15 前）与几何 13/13（00:52）作为沿革保留 |
 | 真实数据 | `data/` 已自动迁移 v3 且仍在被业务使用：00:50 快照 `audit_logs=33`、实时 logs=13；后续最新观测 `audit_logs=35`（曾测试生产计数/分发开关），旧 297/91/22/2 基线保留；`artifacts/live-data-state.json` 只是 00:50 旧快照；`data/backups/pre-migration-v2-20261223-163155.db` 保留；**E2E 用 `QA_LEGACY_DATA_DIR` 基线源，不用 live data** |
 | 构建 / 发行 | `dist/` 为 01:28 构建（E2E 第 4 轮使用）并在 01:36 打包时同源码重建（01:36:09/11）；**2026-12-24 01:36 已在 Windows 本机 `yarn package:standalone` 成功并冒烟**：`release/AuthCodePlatform/` 含 `AuthCodePlatform.exe`、`public/`、`deploy/`、`config.example.json`、包根 `DEPLOYMENT.md`（11,206 B）；单文件 exe `/healthz` 200、`/login` 200、管理员登录 200；**Linux/macOS 尚未实机打包**，由 tag workflow 三平台构建验证（workflow 会校验 `DEPLOYMENT.md` 存在且 ≥1,000 字节） |
 | 产物边界 | `artifacts/`、`.qa/`、`data/`、`dist/`、`build/`、`release/`、日志、本地 `config*.json` 不入 Git；`docs/`、`.agents/`、`tests/`（含 `tests/e2e/`）、`scripts/`、`README.md`、`AGENTS.md` 纳入版本管理 |

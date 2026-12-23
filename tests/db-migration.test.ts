@@ -13,7 +13,7 @@ import { ExcelService } from '../server/services/excel-service.js'
 import { ImportBatchService } from '../server/services/import-batch-service.js'
 import { RecordService } from '../server/services/record-service.js'
 import {
-  copyRealDatabase, createLegacyDatabase, legacyTablesDigest, listTables, seedLegacyDatabase, sha256File, tableDigest, workbook,
+  copyRealDatabase, createLegacyDatabase, legacyTablesDigest, listTables, realDataAvailable, seedLegacyDatabase, sha256File, tableDigest, workbook,
   type LegacySeed,
 } from './helpers/fixtures.js'
 
@@ -324,7 +324,9 @@ describe('versioned database migrations', () => {
     })
   })
 
-  it('preserves a copy of the live real data set (legacy rows, 2 legacy batches / 22 rows) and merges a later live import', () => {
+  // A clean clone / CI checkout does not contain the untracked data/ directory. The synthetic tests
+  // above cover migration semantics; this snapshot-specific test runs where a real data copy exists.
+  it.skipIf(!realDataAvailable())('preserves a copy of the live real data set (legacy rows, 2 legacy batches / 22 rows) and merges a later live import', () => {
     const dir = tempDir('auth-real-migration-')
     const originalHashes = ['auth-platform.db', 'auth-platform.db-wal', 'auth-platform.db-shm', 'audit-archives/audit-2026-08.db']
       .filter((name) => existsSync(join(process.cwd(), 'data', name)))

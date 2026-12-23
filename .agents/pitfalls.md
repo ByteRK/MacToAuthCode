@@ -58,6 +58,7 @@
 40. **发行包缺 `DEPLOYMENT.md` / 绕过校验**：源文件 `deploy/DEPLOYMENT.md`；`tools/build-standalone.mjs` 必须复制到 `release/AuthCodePlatform/DEPLOYMENT.md`（包根）；tag workflow 的 `Verify Deployment Guide In Package` 在打包前检查存在且 ≥1,000 字节。改包内容/启动/服务安装/备份升级回滚时同步该文件与 `docs/operations.md`；不要删掉复制或校验。守卫：workflow + 本地打包后核对。2026-12-24 01:36 Windows 本机 `yarn package:standalone` 已成功并冒烟（`DEPLOYMENT.md` 11,206 B；单文件 exe `/healthz` 200、`/login` 200、管理员登录 200；带 Cookie 旧路径全 404、未登录旧路径 401）；Linux/macOS 由 tag CI 三平台构建验证。
 41. **恢复已退役的 baseline 套件或直接跑 live 数据**：`tests/e2e/suites/baseline.mjs` 已删除；`--suite=baseline` 退出码 2；只保留 `--suite=full` + `QA_LEGACY_DATA_DIR` 只读基线源（`.qa/tmp/e2e-baseline-source`，由 v2 备份 + 旧归档重建，勿预先用应用打开）；E2E 第 4 轮（2.1.0 构建 01:28，含 D-15）已 **79/79 PASS、0 defects、1 warning A11Y-09**（01:28:18–01:35:25），是当前口径；历史三轮 79/79 仅沿革，旧“D-15 后未重跑”caveat 已消除。
 42. **历史档案被静默改写/结论过期**：`docs/page-redesign/` 保留当时交付结论；v2.1.0 的旧接口移除/部署指引/E2E 第 4 轮通过 README 顶部与 01/03/04 顶部“后续变更”注记说明，不改写旧正文；当前结论以 `docs/` 与 `.agents/` 为准。
+43. **CI 干净克隆跑 Vitest 失败在真实数据用例**：`data/` 被忽略、CI checkout 没有它；`db-migration` 真实副本与 `records-api` 真实归档用例已用 `it.skipIf`（本地 95 全过；CI 93 passed + 2 skipped）。不要移除 skipIf 或把 live data 提交进仓库；需要时用 `AUTH_TEST_DATA_DIR` 指向只读旧快照（如 `.qa/tmp/e2e-baseline-source`）。
 
 ## 提交前 60 秒
 

@@ -29,7 +29,7 @@
 
 - 既有回归（11 文件 43 项）：设备接口/契约、管理 API、Excel 导入、PID、备注、生产计数、ADB、Telnet、归档、配置、时间。
 - 新增/扩展（8 文件 52 项）：`db-migration` 9、`import-batch` 7、`records-api` **14**、`endpoint-contract` 7、`record-config` 4、`merge-records` 4、`auth-redirect` 2、`design-system` 5。
-- 共 **19 文件 / 95 项**；2026-12-24 **01:27:51** 终跑全通过（`artifacts/vitest-full.log`；`yarn typecheck` 通过，`yarn build` 01:28，冻结脚本 01:27:57 `ok:true`）。测试代码改动同样属于产品变更，需认真审查。
+- 共 **19 文件 / 95 项**；本地有真实 `data/` 时 95 全通过（`artifacts/vitest-full.log`；`yarn typecheck` 通过，`yarn build` 01:28，冻结脚本 `ok:true`）。**干净克隆/CI 没有 `data/`**：`db-migration` 真实数据副本与 `records-api` 真实归档两项用 `it.skipIf` 自动跳过 → **93 passed + 2 skipped**（退出码 0）；可用 `AUTH_TEST_DATA_DIR` 指向只读旧快照。不要删这两个跳过保护，也不要把 live `data/` 提交进仓库。测试代码改动同样属于产品变更，需认真审查。
 - `records-api.test.ts` 新增/强化的守卫：9 条旧端点登录后 **404**（未登录访问 `/api/admin/*` 仍先 401，包括已移除路径；独立包冒烟已验证）；`page_size` 与单数 `action` 被忽略；imports 只认 camelCase、`fileName` 缺省回退上传文件名、`batchKey` 隔离、snake_case 忽略；`records/log-archives`、`exports/assigned`、`exports/pid-remarks`、`imports/template`。
 - 运行单个文件：`node ./node_modules/vitest/vitest.mjs run tests/<name>.test.ts`。
 - **不要**为了让测试通过而删断言/放宽校验；先判断是产品缺陷、测试假设还是数据状态变化（如真实库迁移后被使用，见 [pitfalls.md](pitfalls.md)）。

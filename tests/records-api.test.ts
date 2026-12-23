@@ -1002,7 +1002,10 @@ describe('records API — read-only audit archives', () => {
     } finally { await app.close() }
   })
 
-  it('aggregates the real audit-2026-08.db copy: 4309 rows → 2310 with 2 imported summaries (2000 + 1), lazy rows and archive safety', async () => {
+  // The real archive is an untracked local fixture; clean clones/CI skip this snapshot test and
+  // rely on the synthetic archive tests above (which cover the same aggregation and safety paths).
+  const realArchivePath = join(process.env.AUTH_TEST_DATA_DIR ?? join(process.cwd(), 'data'), 'audit-archives', 'audit-2026-08.db')
+  it.skipIf(!existsSync(realArchivePath))('aggregates the real audit-2026-08.db copy: 4309 rows → 2310 with 2 imported summaries (2000 + 1), lazy rows and archive safety', async () => {
     const dir = tempDir('auth-records-real-archive-')
     mkdirSync(join(dir, 'audit-archives'), { recursive: true })
     const archiveFile = join(dir, 'audit-archives', 'audit-2026-08.db')
