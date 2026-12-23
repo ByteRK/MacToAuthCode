@@ -1,0 +1,59 @@
+# 启动配置、端口、时区、发行与运行运维
+
+> 完整运维说明：[docs/operations.md](../docs/operations.md)；最终用户部署指引：[deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)。本页给改配置/部署时最需要记住的规则。当前版本 `2.1.0`（计划 tag `v2.1.0`）。
+
+## 配置来源与优先级
+
+**命令行参数 > 环境变量 > JSON 配置文件 > 内置默认值**。默认读取“程序运行目录”的 `config.json`；`--config <path>` 可显式指定。示例见 `config.example.json`；配置文件中的相对 `dataDir`/`publicDir` 以配置文件所在目录为基准（见 `server/config.ts` 与 `tests/config.test.ts`）。显式指定但不存在/格式错误应拒绝启动，不要静默忽略。
+
+### 关键 CLI 参数 / 环境变量
+
+| CLI | 环境变量 | 说明 |
+|---|---|---|
+| `--host` | `AUTH_PLATFORM_HOST` | 监听地址，默认 `0.0.0.0` |
+| `--port` | `AUTH_PLATFORM_PORT` | 默认 8080；占用/Windows 保留端口时顺序上探 |
+| `--admin-user` | `AUTH_PLATFORM_ADMIN_USER` | 单管理员用户名，默认 `admin` |
+| `--admin-password` | `AUTH_PLATFORM_ADMIN_PASSWORD` | 管理员登录密码；**生产必须改掉默认值** |
+| `--operation-password` | `AUTH_PLATFORM_OPERATION_PASSWORD` | 授权码操作密码，必须与登录密码独立；编辑/解绑/删除校验，不回退登录密码 |
+| `--data-dir` | `AUTH_PLATFORM_DATA_DIR` | 数据/备份/归档/迁移日志目录，默认 `./data` |
+| `--public-dir` | `AUTH_PLATFORM_PUBLIC_DIR` | Web 静态资源目录（开发默认 `dist/public`，独立包为 `./public`） |
+| `--app-name` | `AUTH_PLATFORM_NAME` | 启动日志中的系统名称（当前页面品牌/标题为固定文案，不读取该配置） |
+| `--timezone` | `AUTH_PLATFORM_TIMEZONE` | IANA 时区名（如 `Asia/Shanghai`）；空值表示跟随系统时区；非法时区拒绝启动 |
+| `--debug`（布尔开关） | `AUTH_PLATFORM_DEBUG` | 开启全部 HTTP 访问日志；默认仅格式化打印设备接口完整请求/响应 |
+| `--config <path>` | — | 指定 JSON 配置文件 |
+
+- `package.json` 启动：`yarn dev`（先 build:web 再 tsx watch server）；`yarn start`（`node --experimental-sqlite dist/server/main.js`）；独立可执行文件 `AuthCodePlatform`。
+- `AUTH_PLATFORM_*` 环境变量在测试/E2E 中可能残留：`tests/e2e` 启动应用时显式传 CLI 并清理 env；本地手动跑时注意命令行覆盖。
+- 管理员默认值仅用于本地开发；**README 不展示默认密码**；生产必须在启动配置中分别设置强登录密码与操作密码。
+
+## 端口与监听
+
+- 默认 `0.0.0.0:8080`；管理后台/管理 API/设备接口/health 共用同一监听端口与最终 URL。
+- 若端口被占用或落在 Windows 保留区间（`EADDRINUSE`/`EACCES`），服务从请求端口开始顺序上探并监听，在启动日志打印本机所有可访问 IP + 最终端口；不要硬编码最终端口到外部脚本，读取启动日志/配置。
+- 可用 `netsh interface ipv4 show excludedportrange protocol=tcp` 查看 Windows 保留端口。当前完整 E2E 固定用 `18081`、几何回归默认 `18112`、开发 `8080`；`18080` 属于已退役的 baseline 套件，仅历史记录。不要占用 8080 做自动化。
+
+## 时区与时间
+
+- 存储统一 UTC 文本 `YYYY-MM-DD HH:MM:SS`（数据库、归档、设备接口、Excel 存储字段）；不得写入本地时间。
+- 显示/导出/批次名统一按服务端显示时区（`--timezone`/env/config；默认系统时区）；`GET /api/admin/time` 下发 `{timeZone, offsetMinutes, now}`；前端只经 `web/utils/time.ts` 格式化。改时间逻辑需跑 `tests/time.test.ts`、记录/导出/E2E 时间断言。
+- 批次自动名 `yyyyMMdd_HHmm` 使用同一显示时区；不要用进程本地时间的裸 `toISOString()` 拼批次名。
+
+## 数据目录与日志
+
+- `<dataDir>/auth-platform.db` + `-wal`/`-shm`；`<dataDir>/audit-archives/audit-YYYY-MM.db`；`<dataDir>/backups/pre-migration-*.db`、`restore` 的 `pre-restore-*.db`；`<dataDir>/migration.log`。
+- 真实 `data/` 已迁移 v3 并持续有业务使用（计数会变化，00:50 审计 33、后续观测 35；不要写死）；不要删除 WAL/SHM/backups 或将其加入 `.gitignore` 以外的误提交；测试只操作副本/`QA_LEGACY_DATA_DIR` 基线源，参见 [backend-data.md](backend-data.md)。
+- 默认日志：仅设备接口完整请求/响应格式化打印；`debug` 模式启用全部 Fastify 访问日志。错误响应/迁移错误/失败审计必须可读、可追溯，不能静默。
+
+## 构建、打包与部署
+
+```bash
+yarn build                 # typecheck + build:web + build:server
+yarn package:standalone    # → release/AuthCodePlatform/（当前系统构建）
+```
+
+- 独立发行包包含可执行文件、`public/`、部署示例（`deploy/`）、`config.example.json` 与包根 `DEPLOYMENT.md`；不包含 `README.md`；Windows/Linux/macOS 需分别在对应系统上构建。
+- **发行包根目录携带 `DEPLOYMENT.md`**：源文件 `deploy/DEPLOYMENT.md`（面向最终用户：包内容、运行要求、CLI/config 启动、改默认密码、验证 `/healthz`、Windows 服务/Linux systemd、备份升级回滚、常见问题、安全清单）；`yarn package:standalone` 复制到 `release/AuthCodePlatform/DEPLOYMENT.md`（与可执行文件、`public/`、`deploy/`、`config.example.json` 同级）；tag workflow 在 `Build Standalone Package` 后执行 `Verify Deployment Guide In Package`，缺文件或 `<1000` 字节即失败，之后才归档 zip/tar.gz。`deploy/` 源目录同时保留服务模板与 `DEPLOYMENT.md`。
+- 服务示例：`deploy/windows/install-service.ps1`、`deploy/linux/auth-code-platform.service` + `auth-code-platform.env.example`；修改启动参数/环境变量时两份示例与 `config.example.json`、`docs/operations.md`、本文件同步。
+- 改发行包内容、启动方式、服务安装、备份/升级/回滚步骤时同步 `deploy/DEPLOYMENT.md` 与 `docs/operations.md`；不要把 `DEPLOYMENT.md` 漏出包外或绕过 workflow 校验。**2026-12-24 01:36 已在 Windows 本机 `yarn package:standalone` 成功**：`release/AuthCodePlatform/` 含 exe、`public/`、`deploy/`、`config.example.json`、包根 `DEPLOYMENT.md`（11,206 B）；单文件 exe 冒烟 `/healthz` 200、`/login` 200、管理员登录 200；带 Cookie 旧路径全 404、未登录旧路径 401。**Linux/macOS 尚未实机打包**，由 tag CI 三平台验证；打包重建 `dist/` 为 01:36（同源码），E2E 报告基于 01:28 构建，结论不变。
+- 版本号来自 `package.json`（当前 `2.1.0`），Vite 在构建时注入 `__APP_VERSION__`/`__BUILD_TIME__` 显示在页脚；改版本/发版前必须重建 Web（详见 [git-release.md](git-release.md)）。
+- 仅 HTTP、面向可信局域网，不提供 HTTPS；若对外暴露需在反向代理层终止 TLS/限制访问，修改部署文档时要明确。

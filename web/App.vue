@@ -1,10 +1,8 @@
-<template>
-    <router-view />
-</template>
+<script setup lang="ts">
+import ToastHost from './components/ToastHost.vue'
+</script>
 
-<style>
-/* Export controls use anchor tags for native downloads; keep them visually consistent with ordinary buttons. */
-.el-button {
-    text-decoration: none
-}
-</style>
+<template>
+  <router-view />
+  <ToastHost />
+</template>

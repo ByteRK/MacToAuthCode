@@ -1,18 +1,52 @@
-.venv/
-.tmp/
-.pip-cache/
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.pytest_cache/
+# ── Dependencies ──────────────────────────────────────────────────────────────
+node_modules/
+
+# ── Build / bundle / release outputs ──────────────────────────────────────────
 dist/
 build/
 release/
-node_modules/
 coverage/
-*.log
+*.tsbuildinfo
+.vite/
+.cache/
+
+# ── Runtime data, secrets and local configuration ─────────────────────────────
 data/
-instance/
-*.spec
+config*.json
+!config.example.json
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# ── Logs and temporary files ──────────────────────────────────────────────────
+*.log
+.tmp/
+*.pid
+
+# ── QA / browser-automation local harness and generated evidence ─────────────
+# tests/e2e/ 是测试代码，会提交；.qa/ 是隔离依赖、临时数据副本、日志与现场。
+# artifacts/ 可通过测试命令重新生成；正式结论沉淀在 docs/page-redesign/。
+.qa/
+.work/
+.inspect/
+artifacts/
+playwright-report/
+test-results/
+
+# ── Editors and OS noise ──────────────────────────────────────────────────────
+.idea/
+.vscode/
+.fleet/
+.history/
+*.swp
+*.swo
+*~
 .DS_Store
+Thumbs.db
+Desktop.ini
+~$*

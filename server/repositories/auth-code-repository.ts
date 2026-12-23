@@ -1,4 +1,4 @@
-import type { AuthCodeRecord, CodeStatus, PageResult } from '../../shared/contracts.js'
+import type { AllocationFacets, AllocationQuery, AuthCodeRecord, CodeStatus, PageResult } from '../../shared/contracts.js'
 import { Database } from '../db/database.js'
 import { escapeLike } from '../domain/normalize.js'
 
@@ -61,6 +61,52 @@ export class AuthCodeRepository {
     const rows=this.database.raw.prepare(`SELECT *,COALESCE((SELECT remark FROM pid_metadata WHERE pid=auth_codes.pid),'') pid_remark
       FROM auth_codes WHERE status='assigned' ${filter} ORDER BY assigned_at DESC,id DESC LIMIT ? OFFSET ?`).all(...params,query.pageSize,(query.page-1)*query.pageSize) as DbRow[]
     return {items:rows.map(decode),total,page:query.page,pageSize:query.pageSize}
+  }
+  /**
+   * New allocations page query. Only assigned records; `search` covers pid/did/mac/payload/source batch;
+   * `pid` and `sourceBatch` are exact filters; sorting is whitelisted and always tie-broken by id.
+   */
+  listAllocationPage(query: AllocationQuery & { page: number; pageSize: number }): PageResult<AuthCodeRecord> {
+    const { where, params, order } = this.allocationFilter(query)
+    const total = Number((this.database.raw.prepare(`SELECT COUNT(*) total FROM auth_codes WHERE ${where}`).get(...params) as { total: number }).total)
+    const rows = this.database.raw.prepare(`SELECT *,COALESCE((SELECT remark FROM pid_metadata WHERE pid=auth_codes.pid),'') pid_remark
+      FROM auth_codes WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...params, query.pageSize, (query.page - 1) * query.pageSize) as DbRow[]
+    return { items: rows.map(decode), total, page: query.page, pageSize: query.pageSize }
+  }
+
+  /** Config-driven export: every matching assigned record (no pagination), same filters/sort as the page. */
+  listAllocationsForExport(query: AllocationQuery): AuthCodeRecord[] {
+    const { where, params, order } = this.allocationFilter(query)
+    const rows = this.database.raw.prepare(`SELECT *,COALESCE((SELECT remark FROM pid_metadata WHERE pid=auth_codes.pid),'') pid_remark
+      FROM auth_codes WHERE ${where} ORDER BY ${order}`).all(...params) as DbRow[]
+    return rows.map(decode)
+  }
+
+  private allocationFilter(query: AllocationQuery): { where: string; params: (string | number)[]; order: string } {
+    const clauses: string[] = ["status='assigned'"]
+    const params: (string | number)[] = []
+    if (query.pid) { clauses.push('pid=?'); params.push(query.pid) }
+    if (query.sourceBatch) { clauses.push('source_batch=?'); params.push(query.sourceBatch) }
+    if (query.ids?.length) { clauses.push(`id IN (${query.ids.map(() => '?').join(',')})`); params.push(...query.ids) }
+    const search = query.search?.trim()
+    if (search) {
+      const key = `%${escapeLike(search)}%`
+      clauses.push("(pid LIKE ? ESCAPE '\\' OR did LIKE ? ESCAPE '\\' OR assigned_mac LIKE ? ESCAPE '\\' OR payload_json LIKE ? ESCAPE '\\' OR source_batch LIKE ? ESCAPE '\\')")
+      params.push(key, key, key, key, key)
+    }
+    const sortColumns = { assignedAt: 'assigned_at', createdAt: 'created_at', pid: 'pid', did: 'did', sourceBatch: 'source_batch' } as const
+    const sortBy = query.sortBy && sortColumns[query.sortBy] ? query.sortBy : 'assignedAt'
+    const direction = query.sortDir === 'asc' ? 'ASC' : 'DESC'
+    return { where: clauses.join(' AND '), params, order: `${sortColumns[sortBy]} ${direction},id ${direction}` }
+  }
+
+  /** Filter facets for the allocations page: all PIDs (same source as `options`) + assigned-only batch counts. */
+  allocationFacets(): AllocationFacets {
+    const pids = this.database.raw.prepare(`SELECT c.pid,COALESCE(m.remark,'') remark FROM auth_codes c LEFT JOIN pid_metadata m ON m.pid=c.pid
+      GROUP BY c.pid,m.remark ORDER BY c.pid COLLATE NOCASE ASC,c.pid ASC`).all() as { pid: string; remark: string }[]
+    const batches = this.database.raw.prepare(`SELECT source_batch sourceBatch,COUNT(*) count FROM auth_codes
+      WHERE status='assigned' AND source_batch IS NOT NULL AND TRIM(source_batch)<>'' GROUP BY source_batch ORDER BY source_batch COLLATE NOCASE ASC,source_batch ASC`).all() as { sourceBatch: string; count: number }[]
+    return { pids, batches: batches.map((row) => ({ sourceBatch: String(row.sourceBatch), count: Number(row.count) })) }
   }
   summary() {
     const row=this.database.raw.prepare("SELECT COUNT(*) totalCodes,COUNT(DISTINCT pid) pidCount,SUM(status='available') availableCodes,SUM(status='assigned') assignedCodes FROM auth_codes").get() as DbRow

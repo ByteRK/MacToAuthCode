@@ -19,6 +19,10 @@ import { PidService } from './services/pid-service.js'
 import { AdbService } from './services/adb-service.js'
 import { TelnetService } from './services/telnet-service.js'
 import { ProductionCounterService } from './services/production-counter-service.js'
+import { ImportBatchService } from './services/import-batch-service.js'
+import { RecordService } from './services/record-service.js'
+import { ExportService } from './services/export-service.js'
+import { registerRecordRoutes } from './routes/record-routes.js'
 
 const numberParam=(value:unknown,fallback:number,min=1,max=100)=>Math.min(Math.max(Number(value)||fallback,min),max)
 
@@ -27,6 +31,7 @@ export async function buildApp(config:AppConfig,database=new Database(config.dat
   // The legacy endpoint accepted uncommon content types and then fell back to query parameters.
   app.addContentTypeParser('*',{parseAs:'string'},(_request,body,done)=>done(null,body))
   const repo=new AuthCodeRepository(database);const audit=new AuditService(database);const auditArchives=new AuditArchiveService(database,config.dataDir);const auth=new AuthService(config);const productionCounters=new ProductionCounterService(database,audit);const distribution=new DistributionService(repo,audit,productionCounters);const inventory=new InventoryService(repo,audit,config.operationPassword);const excel=new ExcelService(repo,audit,config.timeZone);const pids=new PidService(database,audit);const adb=new AdbService(distribution,audit);const telnet=new TelnetService(distribution,audit);const deviceRequests=new WeakMap<FastifyRequest,Record<string,unknown>>()
+  const importBatches=new ImportBatchService(database,audit);const records=new RecordService(database,auditArchives,repo);const recordExports=new ExportService(records,config.timeZone)
   const runArchive=()=>{try{const result=auditArchives.archive();if(result.archived)console.log(`已自动归档 ${result.archived} 条审计日志。`)}catch(error){console.error('审计日志自动归档失败，主库数据未删除：',error)}}
   runArchive();const archiveTimer=setInterval(runArchive,24*60*60*1000);archiveTimer.unref()
   app.addHook('onClose',()=>{clearInterval(archiveTimer);database.close()})
@@ -38,7 +43,7 @@ export async function buildApp(config:AppConfig,database=new Database(config.dat
   app.post('/api/admin/login',async(request,reply)=>{const body=request.body as Record<string,string>;if(!auth.verifyCredentials(body?.username??'',body?.password??''))return reply.code(401).send({success:false,message:'用户名或密码错误'});reply.setCookie('auth_session',auth.issue(),{httpOnly:true,sameSite:'strict',path:'/'});return {success:true,data:{username:body.username}}})
   app.post('/api/admin/logout',async(_,reply)=>{reply.clearCookie('auth_session',{path:'/'});return {success:true}})
   app.addHook('preHandler',async(request,reply)=>{if(request.url.startsWith('/api/admin/')&&!request.url.startsWith('/api/admin/login')&&!auth.verify(request.cookies.auth_session))return reply.code(401).send({success:false,message:'未登录或登录已失效'})})
-  app.get('/api/admin/session',async()=>({success:true,data:{username:config.adminUser}}))
+  app.get('/api/admin/session',async()=>({success:true,data:{username:config.adminUser,permissions:['*']}}))
   // Admin pages render stored UTC timestamps with this single zone so pages, console logs and exports agree.
   app.get('/api/admin/time',async()=>({success:true,data:{timeZone:config.timeZone,offsetMinutes:timeZoneOffsetMinutes(config.timeZone),now:localTimestamp(new Date(),config.timeZone)}}))
   app.get('/api/admin/overview',async()=>({success:true,data:{summary:repo.summary(),activeProductionCounters:productionCounters.activeSummary()}}))
@@ -49,10 +54,8 @@ export async function buildApp(config:AppConfig,database=new Database(config.dat
   app.put('/api/admin/pids/:pid/distribution',async(request,reply)=>{try{const active=(request.body as{active?:unknown})?.active;if(typeof active!=='boolean')throw new Error('active 必须是布尔值');return{success:true,data:pids.setDistribution(decodeURIComponent((request.params as{pid:string}).pid),active)}}catch(error){return apiError(reply,error)}})
   app.get('/api/admin/pids/options',async()=>({success:true,data:pids.options()}))
   app.post('/api/admin/pids/remarks/import',async(request,reply)=>{try{const{buffer}=await uploaded(request);return{success:true,data:pids.importRemarks(buffer)}}catch(error){return apiError(reply,error)}})
-  app.get('/api/admin/pids/remarks/export',async(_,reply)=>reply.header('content-type','application/json; charset=utf-8').header('content-disposition','attachment; filename="pid-remarks.json"').send(pids.exportRemarks()))
   app.put('/api/admin/pids/:pid/remark',async(request,reply)=>{try{return {success:true,data:pids.updateRemark(decodeURIComponent((request.params as {pid:string}).pid),String((request.body as {remark?:string})?.remark??''))}}catch(error){return apiError(reply,error)}})
-  app.get('/api/admin/codes',async(request)=>{const q=request.query as Record<string,string>;return {success:true,data:repo.list({page:numberParam(q.page,1),pageSize:numberParam(q.pageSize??q.page_size,20),search:q.search,status:q.status,pid:q.pid})}})
-  app.get('/api/admin/allocations',async(request)=>{const q=request.query as Record<string,string>;return {success:true,data:repo.listAllocations({page:numberParam(q.page,1),pageSize:numberParam(q.pageSize,20),search:q.search})}})
+  app.get('/api/admin/codes',async(request)=>{const q=request.query as Record<string,string>;return {success:true,data:repo.list({page:numberParam(q.page,1),pageSize:numberParam(q.pageSize,20),search:q.search,status:q.status,pid:q.pid})}})
   app.post('/api/admin/codes',async(request,reply)=>{try{return {success:true,data:inventory.create(request.body as never)}}catch(error){return apiError(reply,error)}})
   app.put('/api/admin/codes/:id',async(request,reply)=>{try{const body=request.body as Record<string,unknown>;return {success:true,data:inventory.update(Number((request.params as {id:string}).id),body as never,String(body.password??''))}}catch(error){return apiError(reply,error)}})
   app.post('/api/admin/codes/:id/unbind',async(request,reply)=>{try{const body=request.body as {password?:string};return {success:true,data:inventory.unbind(Number((request.params as {id:string}).id),body?.password??'')}}catch(error){return apiError(reply,error)}})
@@ -63,13 +66,12 @@ export async function buildApp(config:AppConfig,database=new Database(config.dat
   app.post('/api/admin/telnet/check',async(request,reply)=>{try{const body=request.body as{host?:string;port?:number;username?:string;password?:string};return{success:true,data:await telnet.check(body.host??'',Number(body.port??23),body.username??'',body.password??'')}}catch(error){return apiError(reply,error)}})
   app.post('/api/admin/telnet/reboot',async(request,reply)=>{try{const body=request.body as{host?:string;port?:number;username?:string;password?:string};return{success:true,data:await telnet.reboot(body.host??'',Number(body.port??23),body.username??'',body.password??'')}}catch(error){return apiError(reply,error)}})
   app.post('/api/admin/telnet/write',async(request,reply)=>{try{const body=request.body as{host?:string;port?:number;username?:string;password?:string;pid?:string;networkInterface?:string;targetPath?:string;template?:string};return{success:true,data:await telnet.write({host:body.host??'',port:Number(body.port??23),username:body.username??'',password:body.password??'',pid:body.pid??'',networkInterface:body.networkInterface??'',targetPath:body.targetPath??'',template:body.template??'',clientIp:request.ip})}}catch(error){return apiError(reply,error)}})
-  app.get('/api/admin/log-archives',async()=>({success:true,data:{items:auditArchives.archives()}}))
-  app.get('/api/admin/logs',async(request,reply)=>{try{const q=request.query as Record<string,string>,limit=numberParam(q.limit,50,5,1000);return {success:true,data:{items:q.archive?auditArchives.list(q.archive,limit,q.action??'',q.search):audit.list(limit,q.action??'',q.search)}}}catch(error){return apiError(reply,error)}})
-  app.post('/api/admin/import/preview',async(request,reply)=>{try{const {buffer,fields}=await uploaded(request);return {success:true,data:excel.preview(buffer,fields.sourceBatch??fields.source_batch??'',fields.defaultPid??fields.default_pid??'')}}catch(error){return apiError(reply,error)}})
-  app.post('/api/admin/import',async(request,reply)=>{try{const {buffer,fields}=await uploaded(request);return {success:true,data:excel.import(buffer,fields.sourceBatch??fields.source_batch??'',fields.defaultPid??fields.default_pid??'')}}catch(error){return apiError(reply,error)}})
-  app.get('/api/admin/export/template',async(_,reply)=>sendWorkbook(reply,excel.template(),'auth-codes-template.xlsx'))
-  app.get('/api/admin/export/assigned',async(_,reply)=>sendWorkbook(reply,excel.exportAssigned(),'assigned-auth-codes.xlsx'))
-  app.get('/api/admin/export/logs',async(_,reply)=>sendWorkbook(reply,excel.exportLogs(),'audit-logs.xlsx'))
+  // Clean import endpoints: camelCase multipart fields only (sourceBatch/defaultPid/runKey/batchKey/fileName).
+  app.post('/api/admin/imports/preview',async(request,reply)=>{try{const {buffer,fields}=await uploaded(request);return {success:true,data:excel.preview(buffer,fields.sourceBatch??'',fields.defaultPid??'')}}catch(error){return apiError(reply,error)}})
+  app.post('/api/admin/imports',async(request,reply)=>{try{const {buffer,fields,filename}=await uploaded(request);const explicitFileName=String(fields.fileName??'').trim();const meta={fileName:explicitFileName||filename||'',actor:config.adminUser,clientIp:request.ip,runKey:fields.runKey??null,batchKey:fields.batchKey??null};return {success:true,data:excel.import(buffer,fields.sourceBatch??'',fields.defaultPid??'',meta)}}catch(error){return apiError(reply,error)}})
+  app.get('/api/admin/imports/template',async(_,reply)=>sendWorkbook(reply,excel.template(),'auth-codes-template.xlsx'))
+  // Page-facing record/export routes live in record-routes; registered after the preHandler above so they share its auth.
+  registerRecordRoutes(app,{importBatches,records,exports:recordExports,auditArchives,exportPidRemarks:()=>pids.exportRemarks()})
 
   if(existsSync(config.publicDir)){await app.register(fastifyStatic,{root:config.publicDir,wildcard:false});app.setNotFoundHandler((request,reply)=>{if(request.method==='GET'&&!request.url.startsWith('/api/'))return reply.sendFile('index.html');return reply.code(404).send({success:false,message:'接口不存在'})})}
   return app
@@ -92,7 +94,7 @@ function parseDeviceText(body:string):Record<string,string>{
   const params=new URLSearchParams(text.replace(/\r?\n/g,'&'));if(params.has('mac')||params.has('pid'))return Object.fromEntries(params.entries())
   const values:Record<string,string>={};for(const line of text.split(/[&\r\n]+/)){const match=line.match(/^\s*(mac|pid)\s*[:=]\s*(.*?)\s*$/i);if(match)values[match[1].toLowerCase()]=match[2]}return values
 }
-async function uploaded(request:FastifyRequest){const fields:Record<string,string>={};let buffer:Buffer|undefined;for await(const part of request.parts()){if(part.type==='file')buffer=await part.toBuffer();else fields[part.fieldname]=String(part.value)}if(!buffer)throw new Error('请选择文件');return {buffer,fields}}
-function apiError(reply:FastifyReply,error:unknown){const typed=error as Error&{details?:string[]};const message=typed.message;const conflict=message.includes('UNIQUE constraint failed');return reply.code(conflict?409:400).send({success:false,message:conflict?'同一 PID 下的 DID 不能重复':message,errors:typed.details})}
+async function uploaded(request:FastifyRequest){const fields:Record<string,string>={};let buffer:Buffer|undefined;let filename:string|undefined;for await(const part of request.parts()){if(part.type==='file'){buffer=await part.toBuffer();filename=part.filename}else fields[part.fieldname]=String(part.value)}if(!buffer)throw new Error('请选择文件');return {buffer,fields,filename}}
+function apiError(reply:FastifyReply,error:unknown){const typed=error as Error&{details?:string[];statusCode?:number;status?:number};const message=typed.message;const conflict=message.includes('UNIQUE constraint failed');const status=typeof typed.statusCode==='number'?typed.statusCode:typeof typed.status==='number'?typed.status:(conflict?409:400);const body:Record<string,unknown>={success:false,message:conflict&&status===409?'同一 PID 下的 DID 不能重复':message};if(Array.isArray(typed.details))body.errors=typed.details;return reply.code(status).send(body)}
 function sendWorkbook(reply:FastifyReply,buffer:Buffer,name:string){return reply.header('content-type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('content-disposition',`attachment; filename="${name}"`).send(buffer)}
 function logDeviceExchange(request:FastifyRequest,reply:FastifyReply,payload:unknown,parsedBody?:Record<string,unknown>,timeZone?:string){let responseBody=payload;try{if(typeof payload==='string')responseBody=JSON.parse(payload)}catch{}const record={time:localTimestamp(new Date(),timeZone),timeZone,request:{method:request.method,url:request.url,ip:request.ip,headers:request.headers,query:request.query,body:parsedBody??request.body??null},response:{statusCode:reply.statusCode,headers:reply.getHeaders(),body:responseBody}};console.log(`[设备授权请求]\n${JSON.stringify(record,null,2)}`)}

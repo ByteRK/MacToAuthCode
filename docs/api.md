@@ -1,0 +1,368 @@
+# 接口参考
+
+> **文档定位**：当前版本（`2.1.0`）的 HTTP 接口：**唯一保留兼容承诺**的冻结设备/健康接口，以及当前唯一一套管理端接口（会话、总览、PID/授权码/计数/ADB/Telnet、记录/批次/归档、导入、导出）。v2.1.0 已移除全部旧管理端兼容接口、旧别名与前端 404 回退。
+> **适用读者**：设备固件/脚本调用方、前端与后端开发者、编写集成/回归测试的维护者与 AI 代理。
+> **最后更新**：2026-12-24。参数、字段与错误码以 `server/app.ts`、`server/routes/record-routes.ts`、`shared/contracts.ts`、`shared/record-config.ts` 和测试为准；v2.1.0 之前的旧接口只存在于 [page-redesign/](page-redesign/README.md) 历史档案。
+
+## 1. 总览与约定
+
+| 项 | 约定 |
+|---|---|
+| Base URL | `http://<host>:<实际端口>`；管理后台、静态资源、设备接口共用端口 |
+| 响应包络 | 成功 `{success:true,data:...}`（少数接口无 `data`）；失败 `{success:false,message,errors?:string[]}` |
+| 内容类型 | 管理 JSON 接口用 `application/json`；导入为 `multipart/form-data`；导出为 XLSX 或 JSON 附件；错误为 JSON |
+| 鉴权 | 除冻结接口与 `/api/admin/login`、`/api/admin/logout` 外，`/api/admin/*` 需 `auth_session` Cookie；设备接口与 `/healthz` **无鉴权** |
+| 状态码 | 200 成功；204 预检；400 参数/校验/操作密码错误；401 未登录；404 资源不存在或路径不存在；409 唯一冲突或设备库存/分发拒绝；5xx 未预期异常 |
+| 时间 | 请求/响应中的时间字段均为 **UTC 文本** `YYYY-MM-DD HH:MM:SS`（无后缀）；仅导出/前端展示按显示时区转换；`/api/admin/time` 给前端提供时区 |
+| 分页 | `PageResult<T> = {items,total,page,pageSize}`；记录/批次接口只读 `pageSize`（默认 20、最大 100；批次行默认 50、最大 200；归档行默认 20、最大 200）；**`page_size` 别名已移除** |
+| 错误细节 | `errors[]` 用于行级校验/备注导入明细；业务错误中文文案以源码与测试为准 |
+| 兼容性 | **只有** `POST/OPTIONS /api/device/authorize` 与 `GET /healthz` 保留兼容承诺；管理端接口只有当前一套（§4–§6），不提供旧路径、旧别名或旧后端回退；已移除路径见 §6.5 |
+
+**v2.1.0 管理端路径变更速查**（旧路径已移除，不再有路由；**已登录**访问返回 404 `{success:false,message:'接口不存在'}`，**未登录**访问仍先被 `/api/admin/*` 全局鉴权拦截返回 401）：
+
+| 已移除的旧路径 | 当前替代 |
+|---|---|
+| `GET /api/admin/allocations` | `GET /api/admin/records/allocations`（§4.2） |
+| `GET /api/admin/logs` | `GET /api/admin/records/logs`（聚合视图，§4.4）；无原始日志读接口 |
+| `GET /api/admin/log-archives` | `GET /api/admin/records/log-archives`（§4.5） |
+| `GET /api/admin/pids/remarks/export` | `GET /api/admin/exports/pid-remarks`（§4.8） |
+| `POST /api/admin/import/preview` | `POST /api/admin/imports/preview`（§5） |
+| `POST /api/admin/import` | `POST /api/admin/imports`（§5） |
+| `GET /api/admin/export/template` | `GET /api/admin/imports/template`（§5） |
+| `GET /api/admin/export/assigned` | `GET /api/admin/exports/assigned`（§4.8） |
+| `GET /api/admin/export/logs` | `GET /api/admin/exports/logs`（§4.8） |
+
+接口分组：
+
+| 分组 | 路径前缀 | 说明 |
+|---|---|---|
+| 冻结 | `POST/OPTIONS /api/device/authorize`、`GET /healthz` | 设备领取与探活；**唯一保留兼容承诺的接口** |
+| 管理端基础 | `/api/admin/login`、`logout`、`session`、`time`、`overview` | 会话、显示时区、总览 |
+| 记录 / 归档 / 批次 | `/api/admin/record-schema`、`records/*`、`import-batches*` | 配置化记录、导入批次、只读归档 |
+| 导入 / 导出 | `/api/admin/imports/*`、`/api/admin/exports/*` | 预览、导入、模板、XLSX/JSON 附件 |
+| 其他管理 | `/api/admin/codes*`、`pids*`、`production-counters*`、`adb/*`、`telnet/*` | 库存、PID、计数、现场写入（当前实现） |
+| 静态 | `GET /`、`/assets/*`、任意非 `/api/` GET | `publicDir` 存在时提供；SPA 回退到 `index.html` |
+
+## 2. 冻结接口
+
+> 这两个接口是已部署设备的兼容面，也是当前**唯一**保留兼容承诺的接口：**路径、方法、参数、解析、响应字段与文案、鉴权、错误码、调用时序都不能改变**。证据：`tests/device-api.test.ts`（7 项）、`tests/endpoint-contract.test.ts`（7 项）、`scripts/verify-frozen-endpoints.mjs`（基线 `tests/fixtures/frozen-endpoint-baseline.json`）；改后必须重跑。规则摘要见 [../.agents/business-rules.md](../.agents/business-rules.md)。
+
+### 2.1 `POST /api/device/authorize`
+
+**请求字段**：`mac`、`pid`（均为字符串）。`mac` 先去空白、转大写、去掉 `-` 与 `:`，必须是 12 位十六进制，最终规范为 `AA:BB:CC:DD:EE:FF`；`pid` 去首尾空白，非空且长度 ≤100。**不维护设备白名单**，PID 决定库存范围。
+
+| 编码 | 示例 | 解析方式 |
+|---|---|---|
+| JSON（`application/json`） | `{"mac":"AA-BB-CC-11-22-33","pid":"P1001"}` | Fastify JSON 解析为对象；与 query 合并，**body 覆盖 query** |
+| URL encoded form | `mac=AA%3ABB%3A...&pid=P1001` | `formbody` 解析；与 query 合并，body 覆盖 query |
+| multipart/form-data | 字段 `mac`、`pid`（文件部分丢弃） | 以 query 为底，字段覆盖；字段值为字符串 |
+| 仅 query | `POST /api/device/authorize?mac=...&pid=P1001` | 无 body 时直接使用 query |
+| 纯文本键值 | `mac: 00:00:00:00:00:12\npid: TEXT` 或 `pid=P&mac=...` | `parseDeviceText`：JSON → XML → URL 参数（换行视作 `&`）→ `key:value`/`key=value` 行 |
+| XML | `<request><mac>...</mac><pid>XML</pid></request>` | 正则匹配 `<mac>`/`<pid>`（大小写不敏感），trim |
+| 非标准 Content-Type | `text/plain`/`application/xml`/`application/octet-stream`/`application/x-embedded-client` | `'*'` 解析器读成字符串后走 `parseDeviceText`；JSON 字符串也可识别 |
+
+- body 与 query 同时存在时，body 中出现的字段覆盖 query（JSON/form/multipart 字段均如此）；文本解析出的字段同样覆盖 query。
+- 文本解析的最后兜底是 `key:value` 行；空 body 且无 query → 缺 `mac` → 400。
+
+**成功响应（200）**（`Content-Type: application/json; charset=utf-8`，含 CORS 头）：
+
+```json
+{
+  "success": true,
+  "message": "授权码分配成功",
+  "data": {
+    "pid": "P1001",
+    "mac": "AA:BB:CC:11:22:33",
+    "display_code": "DID-1",
+    "payload": { "did": "DID-1", "license": "LIC-1", "extra": "value" },
+    "assigned_at": "2026-10-15 07:04:05",
+    "source_batch": "20261015_1225",
+    "mode": "assigned"
+  }
+}
+```
+
+| 字段 | 语义 |
+|---|---|
+| `pid` / `mac` | 规范化后的 PID、MAC（`mac` 永远是冒号分隔大写） |
+| `display_code` | 授权码的 `did`（旧字段名，保留） |
+| `payload` | 完整载荷对象：`payload_json` 解析结果（包含 `did`、`license` 与导入时的自定义列） |
+| `assigned_at` | 首次分配时间，UTC 文本；复用请求返回原值 |
+| `source_batch` | 来源批次，可为 `null` |
+| `mode` | `assigned`（本次首次分配）或 `reused`（同一 `PID+MAC` 重复请求，返回原记录） |
+
+- 首次分配：`message = "授权码分配成功"`，按 `auth_codes.id ASC` 领取该 PID 第一条可用库存（FIFO），同一事务内更新 `status='assigned'`、`assigned_mac`、`assigned_at`、`updated_at`，并递增活动生产计数、写 `assigned` 审计。
+- 重复请求：`message = "授权码已存在，返回原结果"`，`mode = "reused"`；不消耗库存、不递增计数、不改原记录时间；写 `reused` 审计。**同一 PID+MAC 即使 PID 已停止分发也仍返回原记录**。
+- 分配/复用/拒绝均在同一 `BEGIN IMMEDIATE` 事务内完成（详见 [data-and-records.md §3](data-and-records.md#3-核心业务不变量与事务)）。
+
+**拒绝响应**：
+
+| 场景 | HTTP | body |
+|---|---|---|
+| 缺少 `mac`（含空串） | 400 | `{"success":false,"message":"请求体缺少 mac 字段"}` |
+| 缺少 `pid`（含空串） | 400 | `{"success":false,"message":"请求体缺少 pid 字段"}` |
+| MAC 格式非法 | 400 | `{"success":false,"message":"MAC 地址格式不正确"}` |
+| PID 超长（>100）等 normalize 错误 | 400 | `{"success":false,"message":"PID 长度不能超过 100"}` |
+| 该 PID 无可用库存（含未知 PID） | 409 | `{"success":false,"message":"当前没有可分配的授权码","data":{"pid":"…","mac":"AA:BB:…"}}` |
+| 该 PID 已停止分发 | 409 | `{"success":false,"message":"该 PID 已停止授权码分发","data":{"pid":"…","mac":"AA:BB:…"}}` |
+
+- 400 只含 `success`/`message` 两个键；409 额外有 `data{pid,mac}`（`mac` 为规范化后）；错误响应同样带 CORS 头。
+- 路由用 `try/catch` 把 `normalize`/分配抛出的错误映射为 400 `{success:false,message}`；409 是分配结果而非异常。
+- 时序固定为：查已分配 → 查分发开关 → FIFO 领取 → 生产计数 → 写审计 → 响应；失败路径同样写对应审计（`distribution_stopped`/`exhausted`）。
+
+**CORS（仅 `/api/device/*`）**：`OPTIONS /api/device/authorize` 返回 **204 空 body**，并带：
+
+```text
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: POST, OPTIONS
+Access-Control-Allow-Headers: Content-Type, Authorization
+Access-Control-Max-Age: 86400
+```
+
+POST 的成功/失败响应也带同一组头；`/healthz` 与 `/api/admin/*` 不带这些头。这些头由 `onSend` 对 `request.url.startsWith('/api/device/')` 添加。
+
+**日志**：每次 `POST /api/device/authorize` 在控制台打印 `[设备授权请求]` JSON（显示时区时间、请求头/query/解析后的 body、响应状态/头/body）。日志含完整请求与载荷（授权码），属于敏感运行日志。`--debug` 才会额外启用 Fastify 全量访问日志。
+
+### 2.2 `GET /healthz`
+
+- 无鉴权、无 CORS、无 Cookie；200，响应体精确为 `{"success":true,"message":"ok"}`（content-type `application/json; charset=utf-8`），不读写业务数据。
+- 不得改为带额外字段或依赖数据库/管理鉴权。验证：`tests/endpoint-contract.test.ts`、`curl -i http://127.0.0.1:8080/healthz`。
+
+## 3. 管理端鉴权与会话
+
+- 单管理员；凭据来自启动配置（不入库），登录/操作密码彼此独立。会话令牌 = `${expires}.${nonce}.${HMAC-SHA256}`，有效期 **8 小时**；HMAC 密钥为**进程级随机值**（`randomBytes(32)`），**服务重启后旧 Cookie 全部失效**（预期，前端会提示“登录已失效”并跳转登录）。
+- Cookie：`auth_session`，`HttpOnly`、`SameSite=Strict`、`Path=/`；无 `Secure`（仅 HTTP）、无 `Max-Age`（浏览器会话 Cookie）。所有管理请求用 `credentials: 'same-origin'`。
+- 鉴权 hook：`preHandler` 对 `/api/admin/*` 路径（包含已移除、无路由的旧路径）先校验 Cookie（`/api/admin/login` 前缀除外）；失败返回 401 `{success:false,message:'未登录或登录已失效'}`。`login`/`logout` 路由在 hook 注册前定义；其余管理数据路由、`imports/*` 与记录路由都在其后，受保护。**已移除的旧路径没有路由**：未登录访问仍先被该 hook 拦截返回 **401**；已登录访问才会落到未匹配处理返回 **404**（托管静态页时 `{success:false,message:'接口不存在'}`，见 §6.5）。
+
+| 方法与路径 | 请求 | 成功响应 / 说明 |
+|---|---|---|
+| `POST /api/admin/login` | JSON `{username,password}` | 成功：`{success:true,data:{username}}` 并 `Set-Cookie: auth_session=…`；失败 401 `{success:false,message:'用户名或密码错误'}` |
+| `POST /api/admin/logout` | 无 body | 清除 `auth_session`（`Path=/`），`{success:true}` |
+| `GET /api/admin/session` | — | `{success:true,data:{username,permissions:['*']}}`；未登录 401 |
+| `GET /api/admin/time` | — | `{success:true,data:{timeZone,offsetMinutes,now}}`；`now` 是显示时区的当前时间文本，`offsetMinutes` 是该时刻相对 UTC 的偏移 |
+
+- 登录页在 `POST /api/admin/login` 成功后不返回权限列表；页面随后通过 `/api/admin/session` 取权限。`permissions:['*']` 目前仅用于前端路由/导航元数据（`meta.permission` 与 `navigation.ts`），服务端以登录会话为最终边界。
+- 编辑、解除绑定、删除授权码时，**操作密码**放在对应请求 body 的 `password` 字段，由服务端与 `operationPassword` 比对；不能用登录密码代替。错误为 400 `{success:false,message:'授权码操作密码不正确'}`。
+
+## 4. 记录、归档、批次与导出（当前接口）
+
+> 全部位于 `/api/admin/*` 鉴权之后。契约类型在 `shared/contracts.ts`；记录配置在 `shared/record-config.ts`。错误格式同 §1（400 参数校验、404 不存在、409 唯一冲突、401 未登录）。接口路径不带兼容别名：`page_size`、单数 `action` 均不被读取（§6.6）。
+
+### 4.1 `GET /api/admin/record-schema`
+
+无参数。返回 `{success:true,data:{version:1, resources:{allocations,codes,logs}, auditActions}}`（`RecordSchemaResponse`）。`resources` 的每个配置包含 `key/title/columns/filters/formFields?/detailFields/exportFields/batchDetailFields?/batchRowColumns?/batchRowFilters?/defaultSort?/pageSizes?/selectable?/sequenceWidth?/emptyText?/searchPlaceholder?`；`auditActions` 为 `{key,label,tone,filterable?}[]`。字段定义与渲染器见 [data-and-records.md §4](data-and-records.md#4-记录模型单一配置源)。
+
+### 4.2 `GET /api/admin/records/allocations`
+
+只返回 `status='assigned'` 的记录；默认 `assigned_at DESC, id DESC`。
+
+| 参数 | 说明 |
+|---|---|
+| `page` / `pageSize` | 默认 1 / 20；`pageSize` 上限 100；**只读 `pageSize`**（`page_size` 被忽略，回默认 20） |
+| `search` | 匹配 `pid/did/assigned_mac/payload_json/source_batch`（LIKE，通配符转义） |
+| `pid` / `sourceBatch` | 精确匹配；为空则不过滤 |
+| `sortBy` | `assignedAt`（默认）\| `createdAt` \| `pid` \| `did` \| `sourceBatch`；其他值 400 `不支持的排序字段：…` |
+| `sortDir` | `asc` \| `desc`（默认 `desc`）；其他值 400 `sortDir 仅支持 asc 或 desc` |
+
+返回 `PageResult<AuthCodeRecord>`：`{id,pid,pidRemark,did,license,payload,sourceBatch,status,assignedMac,assignedAt,createdAt,updatedAt}`；排序字段后始终以 `id` 同向决胜。
+
+### 4.3 `GET /api/admin/records/allocations/facets`
+
+无参数。返回 `{pids:[{pid,remark}], batches:[{sourceBatch,count}]}`：`pids` 来自 `auth_codes` 中全部 PID（不只已分配），按 PID 不区分大小写升序；`batches` 仅统计已分配且 `source_batch` 非空的记录，按批次名排序，`count` 为已分配数量。
+
+### 4.4 `GET /api/admin/records/logs`
+
+实时操作记录：非 `imported` 审计 + 每个导入批次一行累计摘要（`UNION ALL`，数据库层过滤/排序/分页/`total`）。`imported` 的原始 `audit_logs` 行不出现在本接口；**没有查询原始日志列表的接口**（需要行级追溯用批次明细或数据导出/审计归档）。
+
+| 参数 | 说明 |
+|---|---|
+| `page` / `pageSize` | 默认 1 / 20；上限 100；只读 `pageSize` |
+| `search` | 审计：`pid/mac/did/message/产品备注`；批次：`source_batch/file_name/actor` 及明细 `pid/did` |
+| `actions` | 逗号分隔或重复参数；`all`/空=全部；选中含 `imported` 才并入批次分支；否则只查匹配的普通审计。**单数 `action` 已移除，传了视为未过滤** |
+| `archive` | 归档文件名（如 `audit-2026-08.db`）；给了则只读查归档，名称非法/不存在 → 400 `指定的日志归档数据库不存在` |
+| `sortDir` | `asc` \| `desc`（默认 `desc`）；其他值 400。`sortBy` 对日志排序无效（忽略） |
+
+返回 `OperationRecordPage`：`{items:OperationRecord[], total, page, pageSize, refreshedAt}`（`refreshedAt` 为服务端 UTC 时间）。`OperationRecord` 字段：`key,numericId,kind('audit'|'import_batch'),action,entityType,entityId,createdAt,pid,pidRemark,mac,did,clientIp,message,sourceBatch,snapshotJson,batch?`。批次行的 `batch` 为 `ImportBatchSummary`，`key='batch:<id>'`、`action='imported'`、`createdAt=COALESCE(last_imported_at,created_at)`；审计行 `key='audit:<id>'`。归档行规则见 [data-and-records.md §6](data-and-records.md#6-操作记录查询与导出)。
+
+### 4.5 `GET /api/admin/records/log-archives`
+
+无参数。返回 `{success:true,data:{items:[{file,label,count,oldestAt,newestAt}]}}`；扫描 `dataDir/audit-archives/audit-YYYY-MM.db`（只读打开，按文件名降序）。无归档时 `items` 为空数组（200，不是 404）。原 `GET /api/admin/log-archives` 已移除。
+
+### 4.6 `GET /api/admin/records/logs/archive-import-rows`
+
+按归档历史批次懒加载原始逐条导入行（只读）。
+
+| 参数 | 必需 | 说明 |
+|---|---|---|
+| `archive` | 是 | 归档文件名；缺失 400 `缺少归档参数 archive` |
+| `date` | 是 | `YYYY-MM-DD`（按 `created_at` 前 10 位）；缺失或格式错 400 |
+| `message` | 是 | 归档中原始 `imported` 日志的 `message`；缺失 400 `缺少归档批次参数 message` |
+| `page` / `pageSize` | 否 | 默认 1 / 20；上限 200 |
+| `search` | 否 | 在 `pid/did` 中搜索；**不改变行号** |
+
+返回 `PageResult<ImportBatchRow>`：`rowNumber` 是归档原始顺序中的位置（先 `ROW_NUMBER()` 再过滤，搜索命中最后一行仍显示 2000 这类原始行号）；`outcome='inserted'`、`reasonCode='legacy_archive'`、`reason='历史归档导入记录'`、`recordId` 为原实体 ID、`legacyAuditLogId` 为归档 `source_id`。
+
+### 4.7 导入批次
+
+| 方法与路径 | 参数 | 返回 / 说明 |
+|---|---|---|
+| `GET /api/admin/import-batches` | `page`（默认 1）、`pageSize`（默认 20，≤100；只读 `pageSize`）、`search`（`source_batch/file_name/actor/batch_key` 及明细 `pid/did`）、`status`（`all` 或 `completed/partial/failed`；非法 400） | `PageResult<ImportBatchSummary>`；按 `COALESCE(last_imported_at,created_at) DESC, id DESC` |
+| `GET /api/admin/import-batches/:id` | 路径 `id` 正整数（否则 400 `导入批次 ID 无效`） | `{batch:ImportBatchSummary, runs:ImportBatchRun[]}`（runs 按 id 升序）；不存在 404 `导入批次不存在：<id>` |
+| `GET /api/admin/import-batches/:id/rows` | `page`（默认 1）、`pageSize`（默认 50，≤200）、`outcome`：`all`（默认）\| `inserted` \| `skipped` \| `error`（非法 400 `outcome 参数无效：…`）、`search`（`pid/did/reason`） | `PageResult<ImportBatchRow>`；按 run 顺序与 `id` 升序；批次不存在 404 |
+
+**`ImportBatchSummary`**：`id,batchKey,sourceBatch,fileName,status,legacy,runCount,totalRows,validCount,insertedCount,skippedCount,duplicateCount,errorCount,durationMs,firstImportedAt,lastImportedAt,createdAt,updatedAt,actor,clientIp`，归档摘要另带可选 `archiveFile,archiveDate,archiveMessage`。**`ImportBatchRun`**：`id,batchId,runKey,fileName,totalRows,validCount,insertedCount,skippedCount,errorCount,durationMs,auditLogId,legacyAuditLogId,actor,clientIp,createdAt`。**`ImportBatchRow`**：`id,batchId,runId,rowNumber,pid,did,outcome,reasonCode,reason,recordId,createdAt`，另带 `license?`、`legacyAuditLogId?`。
+
+### 4.8 导出（当前路径）
+
+| 方法与路径 | 参数 | 文件 / 说明 |
+|---|---|---|
+| `GET /api/admin/exports/allocations` | 同 §4.2（`search/pid/sourceBatch/sortBy/sortDir`），另可 `ids=1,2,3`（正整数逗号列表；非法 400 `ids 参数无效：…`）；**不分页**；`ids` 与筛选同时生效（AND） | XLSX `allocations-<yyyyMMdd_HHmm>.xlsx`；列/格式来自 `allocations.exportFields`（10 列） |
+| `GET /api/admin/exports/assigned` | 无参数 | XLSX `assigned-auth-codes.xlsx`；全部已分配记录，配置驱动 10 列（等同 `allocations` 的无筛选快照）；原 `/export/assigned` 已移除 |
+| `GET /api/admin/exports/pid-remarks` | 无参数 | JSON 附件 `pid-remarks.json`（`content-type: application/json; charset=utf-8`）；`[{pid,remark}]` 按 PID 不区分大小写升序（pretty JSON）；原 `/pids/remarks/export` 已移除 |
+| `GET /api/admin/exports/logs` | `search`、`actions`（**只读 `actions`**；单数 `action` 忽略）、`archive`、`sortDir`；不分页 | XLSX `logs-<yyyyMMdd_HHmm>.xlsx`；与页面同一聚合（每批次一行），列来自 `logs.exportFields`（13 列）；支持归档范围（页面禁用归档导出，接口保留能力）；原 `/export/logs` 已移除 |
+
+- 文件名时间戳用显示时区 `batchStamp` 生成；导出中的 `datetime` 字段从 UTC 转显示时区，`json` 序列化，动作/批次状态转中文，数字/耗时格式化（`formatExportCell`）。
+- XLSX 响应头：`content-type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`、`content-disposition: attachment; filename="…"`；参数错误在发送文件前返回 JSON 错误。
+- 模板不在 `/export/*` 下：见 §5 的 `GET /api/admin/imports/template`。
+
+## 5. 导入与模板
+
+| 方法与路径 | 请求 | 成功 `data` |
+|---|---|---|
+| `POST /api/admin/imports/preview` | multipart：`file`、`sourceBatch?`（空→当前 `yyyyMMdd_HHmm`）、`defaultPid?`；**只读这两个文本字段** | `ImportPreview`：`totalRows,validCount,duplicateCount,sourceBatch,batchKey,existingBatch,duplicates[]`；`duplicates` 项 `{row,pid,did,duplicateWith:'available'\|'assigned'\|'file',duplicateLabel:'未分配'\|'已分配'\|'导入文件内'}` |
+| `POST /api/admin/imports` | multipart：`file`、`sourceBatch?`、`defaultPid?`、`runKey?`、`batchKey?`、`fileName?` | `ImportResult`：`ok:true,totalRows,inserted,skipped,sourceBatch,duplicates,batchId,batchKey,runId,runCount,durationMs,status` |
+| `GET /api/admin/imports/template` | 无参数 | XLSX `auth-codes-template.xlsx`：仅 `pid/did/license` 三列，含示例行 `P1001/DID-DEMO-001/LICENSE-DEMO-001` |
+
+- **只接受 camelCase 字段**：`sourceBatch`、`defaultPid`、`runKey`、`batchKey`、`fileName`。旧 snake_case（`source_batch`、`default_pid`、`run_key`、`batch_key`、`file_name`）**静默忽略，不报 400**：例如只传 `default_pid` 时，无 `pid` 列的工作簿仍会以“缺列”失败；只传 `source_batch` 时批次名回退自动生成。
+- `fileName`：显式值优先（trim 后为空视为未提供）；缺省或空白时回退 multipart 上传文件名。`runKey` 写入 run；`batchKey` 可隔离同名批次（缺省 `batch:<sourceBatch.trim()>`）；`preview` 只返回默认 `batchKey`，不读取 `runKey/batchKey`。
+- `preview` 只读，不创建批次/行/审计；`imports` 在单事务内写入（见 [data-and-records.md §5](data-and-records.md#5-导入与批次聚合)）。校验失败（缺列、空表、空 DID/License、坏文件等）→ 400 `{success:false,message,errors?:string[]}`；`imports` 失败时可能已记录 failed 批次/run/错误行与一条失败摘要（业务数据回滚分开），重试请换新 `runKey`。
+- 同 `sourceBatch` 默认合并批次；`runKey` 幂等（已存在则返回既有 run 结果；旧 run 为失败时返回 `ok:true,status:'failed'`，不写入新文件）。`ImportResult` 字段与 v2.0.x 相同，但**旧端点 `/api/admin/import*` 不再存在**。
+
+## 6. 当前其他管理接口
+
+> 下列接口是当前唯一实现（不是兼容承诺）：路径/鉴权/字段仍以源码与测试为准；不会为旧调用方保留旧路径或别名。`POST /api/admin/pids/remarks/import` 保留在原路径；备注导出已迁到 `/api/admin/exports/pid-remarks`。旧接口错误同样走 `{success:false,message,errors?}`。
+
+### 6.1 总览与生产计数
+
+| 方法与路径 | 请求 | 成功 `data` / 说明 |
+|---|---|---|
+| `GET /api/admin/overview` | — | `{summary:{totalCodes,pidCount,availableCodes,assignedCodes,distributionRequests}, activeProductionCounters:[ProductionCounter]}`；`distributionRequests` = `audit_logs` 中 `assigned/reused/exhausted/distribution_stopped` 的总数 |
+| `GET /api/admin/production-counters` | — | `{items:[{pid,remark,count,targetCount,note,active,startedAt,stoppedAt,updatedAt}]}`；按活动优先、PID 排序 |
+| `POST /api/admin/production-counters/start` | JSON `{pid,targetCount,note}` | 返回新任务；`targetCount` 为 >0 且 ≤10,000,000 的整数、`note` 必填 ≤200 字符、PID 必须在 `auth_codes` 存在且尚无计数任务；违反则 400 对应中文消息；写 `production_counter_started` |
+| `DELETE /api/admin/production-counters/:pid` | 路径 PID（URL 编码） | 删除任务及进度并写 `production_counter_cancelled`；返回 `{pid}`；不存在 400 `生产计数不存在` |
+
+### 6.2 PID、备注与分发
+
+| 方法与路径 | 请求 | 成功 `data` / 说明 |
+|---|---|---|
+| `GET /api/admin/pids` | `page`、`pageSize`、`search`（PID/备注） | `PageResult`，项含 `pid,remark,distributionActive(0/1),totalCodes,availableCodes,assignedCodes,lastDataAt,remarkUpdatedAt`；仅列出存在授权码的 PID，PID 不区分大小写升序；分页由 `numberParam` 宽松夹取 |
+| `PUT /api/admin/pids/:pid/distribution` | JSON `{active:boolean}` | `{pid,distributionActive:boolean}`；非布尔 400 `active 必须是布尔值`；写 `updated` 审计（`entityType='pid'`） |
+| `GET /api/admin/pids/options` | — | `[{pid,remark}]`（存在授权码的 PID，供筛选/表单下拉） |
+| `PUT /api/admin/pids/:pid/remark` | JSON `{remark}` | `{pid,remark}`；trim 后 ≤200 字符；写 `updated` 审计；备注与库存独立 |
+| `POST /api/admin/pids/remarks/import` | multipart `file`：JSON 数组 `[{pid,remark}]`（可带 BOM） | `{total,created,updated,unchanged}`；校验失败 400 `{message:'产品备注文件校验失败',errors:[...]}`；重复 PID/超 200 字/字段类型错误给出行级错误 |
+
+> 备注导出：`GET /api/admin/exports/pid-remarks`（§4.8）；原 `GET /api/admin/pids/remarks/export` 已移除。
+
+### 6.3 授权码
+
+| 方法与路径 | 请求 | 成功 `data` / 说明 |
+|---|---|---|
+| `GET /api/admin/codes` | `page`、`pageSize`（**只读 `pageSize`**；`page_size` 忽略）、`search`（PID/DID/MAC/载荷）、`status`（仅 `available`/`assigned` 生效）、`pid` | `PageResult<AuthCodeRecord>`，按 `id DESC`；`pid` 精确、`status` 其它值不筛选；分页 `numberParam` 宽松夹取（`page_size=1` 会得到默认 `pageSize=20`） |
+| `POST /api/admin/codes` | JSON `{pid,did,license,sourceBatch?,payload?}` | 新建授权码（`status='available'`，payload 合并 did/license）；写 `created`；空 DID/License 等 400 |
+| `PUT /api/admin/codes/:id` | JSON `{pid,did,license,sourceBatch?,payload?,password}` | 编辑；`password` 必须是**操作密码**；已分配 → 400 `已分配的授权码不允许编辑，请先解除绑定`；同 PID 下 DID 冲突 → 400/409 可读提示；写 `updated`（快照 before/after） |
+| `POST /api/admin/codes/:id/unbind` | JSON `{password}` | 解除绑定（清空 `assigned_mac/assigned_at`，恢复 `available`）；操作密码错误 400；写 `unbound` |
+| `POST /api/admin/codes/delete` | JSON `{ids:number[],password}` | `{deleted}`；先校验操作密码，再逐条删除并写 `deleted` 审计（不要求先解绑，不存在的 ID 跳过）；删除不可恢复 |
+
+### 6.4 ADB / Telnet
+
+| 方法与路径 | 请求 | 成功 `data` / 说明 |
+|---|---|---|
+| `GET /api/admin/adb/devices` | — | `{installed,devices:[{serial,state,model,product,transportId,ready}],error}`；`installed:false` 表示宿主机无 `adb`（不抛错） |
+| `POST /api/admin/adb/write` | JSON `{serial,pid,networkInterface,targetPath,template}` | `{serial,networkInterface,targetPath,pid,mac,did,license,mode,content,output}`；校验网卡格式/绝对路径/3 个模板槽位；读设备 MAC → 常规分配 → `adb push` → `adb shell sync`；分配后失败授权码保持已分配并在错误消息中说明，写 `adb_write_failed`/`adb_write_succeeded` |
+| `POST /api/admin/adb/reboot` | JSON `{serial}` | `{serial,rebooting:true}`；需页面二次确认；**不写审计** |
+| `POST /api/admin/telnet/check` | JSON `{host,port?,username?,password?}`（端口默认 23） | `{connected:true,host,port}`；校验 host（非空、无空白/斜杠/反斜杠/NUL）与 1–65535 整数端口 |
+| `POST /api/admin/telnet/write` | JSON `{host,port?,username?,password?,pid,networkInterface,targetPath,template}` | `{host,port,networkInterface,targetPath,pid,mac,did,license,mode,content,output}`；读 MAC → 常规分配 → base64 写入 → `sync`；失败语义同 ADB；审计快照不含密码 |
+| `POST /api/admin/telnet/reboot` | JSON `{host,port?,username?,password?}` | `{host,port,rebooting:true}`；不写审计 |
+
+ADB/Telnet 只接受 `pid` 是非空字符串；分配/复用仍走冻结设备接口同源的 `DistributionService`（复用不重复消耗库存）。模板必须同时包含 `{{pid}}`、`{{did}}`、`{{license}}`。
+
+### 6.5 已移除的旧管理端接口（一律 404）
+
+以下 9 条路径在 v2.1.0 已从路由表移除：**没有任何处理函数，也没有旧别名，不会返回旧 payload**。行为按登录态区分：**已登录**访问 → **404** `{success:false,message:'接口不存在'}`（托管静态资源时；未托管时为 Fastify 默认 404）；**未登录**访问 → 仍先被 `/api/admin/*` 全局 `preHandler` 鉴权拦截返回 **401** `{success:false,message:'未登录或登录已失效'}`（不是 404）。自动化测试 `tests/records-api.test.ts` 在登录后断言 9 条旧端点全 404；独立可执行包冒烟另验证“带 Cookie 旧路径全 404、未登录 `GET /api/admin/allocations` 返回 401”。
+
+| 方法 | 已移除路径 | 当前替代 |
+|---|---|---|
+| GET | `/api/admin/allocations` | `/api/admin/records/allocations` |
+| GET | `/api/admin/logs` | `/api/admin/records/logs`（聚合；原始日志无接口） |
+| GET | `/api/admin/log-archives` | `/api/admin/records/log-archives` |
+| GET | `/api/admin/pids/remarks/export` | `/api/admin/exports/pid-remarks` |
+| POST | `/api/admin/import/preview` | `/api/admin/imports/preview` |
+| POST | `/api/admin/import` | `/api/admin/imports` |
+| GET | `/api/admin/export/template` | `/api/admin/imports/template` |
+| GET | `/api/admin/export/assigned` | `/api/admin/exports/assigned` |
+| GET | `/api/admin/export/logs` | `/api/admin/exports/logs` |
+
+### 6.6 已移除的参数别名与兼容字段（当前约定，不是兼容）
+
+| 旧写法 | 当前行为 |
+|---|---|
+| `page_size=1`（`/api/admin/codes`、`/api/admin/records/*`、`/api/admin/import-batches`） | 不读取；`pageSize` 回默认 20（不是 1）。`/api/admin/pids` 从未读取 `page_size` |
+| `action=deleted`（`/api/admin/records/logs`、`/api/admin/exports/logs`） | 不读取；只认 `actions`。`action=deleted` 视为无动作过滤（返回全部），`actions=deleted` 才过滤 |
+| `source_batch` / `default_pid` / `run_key` / `batch_key` / `file_name`（导入） | 静默忽略（不报 400）；只认 §5 的 camelCase 字段 |
+| 旧管理端路径与旧导出/template 路径 | 无路由：已登录 404；未登录仍先 401（§6.5） |
+
+## 7. 前端适配层（无旧后端回退）
+
+- 所有页面请求经 `web/api/*` 适配器；`client.ts` 统一处理 JSON 内容类型、错误归一（`ApiError{message,status,details?,code?}`）、401 → `auth:expired`（登录请求与会话探测除外）、下载。
+- **v2.1.0 起不再做旧后端 404 探测/回退**：`recordsApi` 直接请求当前路径（`/record-schema`、`/records/allocations`、`/records/allocations/facets`、`/records/logs`、`/records/log-archives`、`/exports/allocations`、`/exports/logs`）；`importApi` 直接请求 `/imports/preview`、`/imports`，不再为旧后端补默认字段；`legacyLogToRecord` 已删除。任何 404 都按普通 `ApiError` 走错误态。
+- 当前适配映射：`pidsApi` → `/pids*`、`/pids/remarks/import`、设备接口；`codesApi` → `/codes*`；`countersApi` → `/production-counters*`；`hardwareApi` → `/adb/*`、`/telnet/*`；`exportsApi` → `/imports/template`、`/exports/assigned`、`/exports/pid-remarks`；`recordsApi` / `importApi` 如上。
+- 元数据：页面以随包的 `shared/record-config.ts` 作为初始元数据渲染，并在 `GET /api/admin/record-schema` 成功后替换为服务端响应；schema 请求失败时保留随包元数据（同一份共享配置，不是旧后端兼容回退）。其他数据请求失败按页面错误态/重试处理（例如最近批次加载失败显示错误与重试，不再返回空列表）。
+- 401：页面收到 `auth:expired` 清空会话并跳转 `/login?redirect=…`；路由守卫在进入前调用 `/api/admin/session`。`downloadFile` 保留 Cookie 鉴权并解析 `Content-Disposition`。
+
+## 8. 验证与变更规则
+
+- **冻结接口**：修改 `server/app.ts` 中相关路由/hook/`devicePayload`/`parseDeviceText`/`logDeviceExchange` 或 `server/services/distribution-service.ts`、`server/domain/normalize.ts`、`server/services/auth-service.ts` 会破坏冻结边界；改前先读 [../.agents/business-rules.md](../.agents/business-rules.md)，改后至少执行：
+
+```bash
+yarn typecheck
+yarn test                                   # 19 文件 / 95 用例；含 device-api / endpoint-contract / records-api(14) 等
+node scripts/verify-frozen-endpoints.mjs    # 基线 tests/fixtures/frozen-endpoint-baseline.json；结果写 artifacts/
+yarn build
+```
+
+- 新增管理接口：放进 `server/app.ts`（鉴权 hook 之后）或 `server/routes/record-routes.ts`；`shared/contracts.ts` 定义契约；页面通过 `web/api/` 适配；错误用 `HttpError`/`badRequest`/`notFound` 或让 UNIQUE 冲突走统一映射。
+- 参数校验返回 400、资源不存在 404、唯一冲突 409；不要泄露堆栈/内部路径；管理接口不要新增无鉴权路由。**不要恢复已移除的旧路径、旧别名或旧后端回退**；接口变更同步 `tests/records-api.test.ts`（含旧端点 404 断言）、前端适配层、本文件与 `.agents/`。
+- 新增接口后同步 `tests/records-api.test.ts` 与前端适配层/文档。当前测试基线：`records-api.test.ts` 14 项（含旧端点 404、鉴权、别名忽略、imports camelCase、新导出/归档/模板）。
+
+**快速自测（PowerShell / curl 均可）**：
+
+```bash
+# 设备授权（无 Cookie）
+curl -s -X POST http://127.0.0.1:8080/api/device/authorize -H "Content-Type: application/json" -d '{"mac":"aa-bb-cc-11-22-33","pid":"P1001"}'
+curl -s -i http://127.0.0.1:8080/healthz
+
+# 登录并保存 Cookie（Windows PowerShell 用 Invoke-WebRequest -SessionVariable 或 curl -c cookie.txt）
+curl -s -c cookie.txt -X POST http://127.0.0.1:8080/api/admin/login -H "Content-Type: application/json" -d '{"username":"admin","password":"<登录密码>"}'
+curl -s -b cookie.txt "http://127.0.0.1:8080/api/admin/records/logs?page=1&pageSize=20&sortDir=desc&actions=imported"
+curl -s -b cookie.txt "http://127.0.0.1:8080/api/admin/records/log-archives"
+curl -s -b cookie.txt -o allocations.xlsx "http://127.0.0.1:8080/api/admin/exports/allocations?pid=P1001"
+curl -s -b cookie.txt -o assigned.xlsx "http://127.0.0.1:8080/api/admin/exports/assigned"
+curl -s -b cookie.txt -o remarks.json "http://127.0.0.1:8080/api/admin/exports/pid-remarks"
+curl -s -b cookie.txt -o template.xlsx "http://127.0.0.1:8080/api/admin/imports/template"
+curl -s -b cookie.txt -F "file=@codes.xlsx" -F "sourceBatch=20261224_0900" -F "runKey=retry-001" http://127.0.0.1:8080/api/admin/imports
+
+# 已移除的旧路径：登录后返回 404（不会返回旧数据）
+curl -s -o /dev/null -w "%{http_code}\n" -b cookie.txt http://127.0.0.1:8080/api/admin/logs
+```
+
+## 9. 相关文档与代码入口
+
+| 主题 | 入口 |
+|---|---|
+| 文档总览 / AI 路由 | [docs/README.md](README.md) · [AGENTS.md](../AGENTS.md) |
+| 冻结接口与业务规则 | [../.agents/business-rules.md](../.agents/business-rules.md) · `server/app.ts` · `tests/device-api.test.ts` · `tests/endpoint-contract.test.ts` |
+| 当前管理路由与契约 | `server/app.ts` · `server/routes/record-routes.ts` · `shared/contracts.ts` · `shared/record-config.ts` · `tests/records-api.test.ts` |
+| 导入/批次/归档数据语义 | [data-and-records.md](data-and-records.md) · `server/services/excel-service.ts` · `server/services/import-batch-service.ts` · `server/services/record-service.ts` |
+| 前端适配与回归 | `web/api/*.ts` · `tests/records-api.test.ts` · `tests/import-batch.test.ts` |
+| v2.1.0 接口变更（旧接口移除） | [page-redesign/README.md](page-redesign/README.md) 顶部“后续变更（2026-12-24，v2.1.0）”· [page-redesign/01-规范与改造清单.md](page-redesign/01-规范与改造清单.md) §7（历史） |
+| 配置/部署/测试 | [operations.md](operations.md) · [development.md](development.md) · [../deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md) |

@@ -29,6 +29,8 @@ export class AuditArchiveService {
   list(file:string,limit=50,actions:string[]|string='all',search=''){
     const db=new DatabaseSync(this.resolveArchive(file),{readOnly:true});try{return queryLogs(db,limit,actions,search,true)}finally{db.close()}
   }
+  /** Validates an archive file name and returns its absolute path; throws for missing/unsafe names. */
+  archivePath(file:string){return this.resolveArchive(file)}
   private resolveArchive(file:string){if(!ARCHIVE_PATTERN.test(file)||!this.archives().some(item=>item.file===file))throw new Error('指定的日志归档数据库不存在');return join(this.directory,file)}
   private archiveMonth(month:string,cutoff:string){
     const archive=new DatabaseSync(join(this.directory,`audit-${month}.db`))

@@ -1,0 +1,29 @@
+{
+  "capturedAt": "2026-12-23T15:35:30.454Z",
+  "baseCommit": "759647f61d606e7de1295aadd09a01577246acb5",
+  "appFileSha256": "2a7a84d576ad9dcd08212ed63af71c2e893a3b00cce92389107e918bd2c5d957",
+  "frozen": {
+    "route-options-authorize": "  app.options('/api/device/authorize',async(_,reply)=>reply.code(204).send())",
+    "route-post-authorize": "  app.post('/api/device/authorize',async(request,reply)=>{const data=await devicePayload(request);deviceRequests.set(request,data);const mac=String(data.mac??'').trim();const pid=String(data.pid??'').trim();if(!mac)return reply.code(400).send({success:false,message:'请求体缺少 mac 字段'});if(!pid)return reply.code(400).send({success:false,message:'请求体缺少 pid 字段'});try{const result=distribution.distribute(mac,pid,request.ip);return reply.code(result.status).send(result.body)}catch(error){return reply.code(400).send({success:false,message:(error as Error).message})}})",
+    "route-healthz": "  app.get('/healthz',async()=>({success:true,message:'ok'}))",
+    "content-type-parser": "  app.addContentTypeParser('*',{parseAs:'string'},(_request,body,done)=>done(null,body))",
+    "device-logging-onSend": "  app.addHook('onSend',async(request,reply,payload)=>{if(request.url.startsWith('/api/device/')){reply.headers({'access-control-allow-origin':'*','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'Content-Type, Authorization','access-control-max-age':'86400'});if(request.method==='POST'&&request.url.startsWith('/api/device/authorize'))logDeviceExchange(request,reply,payload,deviceRequests.get(request),config.timeZone)}return payload})",
+    "devicePayload": "async function devicePayload(request:FastifyRequest):Promise<Record<string,unknown>>{\n  const query=request.query&&typeof request.query==='object'?request.query as Record<string,unknown>:{}\n  if(request.isMultipart()){const data:Record<string,unknown>={...query};for await(const part of request.parts()){if(part.type==='field')data[part.fieldname]=part.value;else part.file.resume()}return data}\n  const body=request.body\n  if(body&&typeof body==='object')return {...query,...body as Record<string,unknown>}\n  if(typeof body==='string')return {...query,...parseDeviceText(body)}\n  return query\n}",
+    "parseDeviceText": "function parseDeviceText(body:string):Record<string,string>{\n  const text=body.trim();if(!text)return {}\n  try{const parsed=JSON.parse(text);if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))return Object.fromEntries(Object.entries(parsed).map(([key,value])=>[key,String(value??'')]))}catch{}\n  const xml:Record<string,string>={};for(const key of ['mac','pid']){const match=text.match(new RegExp(`<${key}[^>]*>([^<]*)</${key}>`,'i'));if(match)xml[key]=match[1].trim()}if(Object.keys(xml).length)return xml\n  const params=new URLSearchParams(text.replace(/\\r?\\n/g,'&'));if(params.has('mac')||params.has('pid'))return Object.fromEntries(params.entries())\n  const values:Record<string,string>={};for(const line of text.split(/[&\\r\\n]+/)){const match=line.match(/^\\s*(mac|pid)\\s*[:=]\\s*(.*?)\\s*$/i);if(match)values[match[1].toLowerCase()]=match[2]}return values",
+    "logDeviceExchange": "function logDeviceExchange(request:FastifyRequest,reply:FastifyReply,payload:unknown,parsedBody?:Record<string,unknown>,timeZone?:string){let responseBody=payload;try{if(typeof payload==='string')responseBody=JSON.parse(payload)}catch{}const record={time:localTimestamp(new Date(),timeZone),timeZone,request:{method:request.method,url:request.url,ip:request.ip,headers:request.headers,query:request.query,body:parsedBody??request.body??null},response:{statusCode:reply.statusCode,headers:reply.getHeaders(),body:responseBody}};console.log(`[设备授权请求]\\n${JSON.stringify(record,null,2)}`)}",
+    "files": [
+      {
+        "path": "server/services/distribution-service.ts",
+        "sha256": "c492f290425c00e58f753a40aa5215b793607ba98f9c65ed5e79ccd00853c9cf"
+      },
+      {
+        "path": "server/domain/normalize.ts",
+        "sha256": "ed14ad7f1d085f5da312b3044d7908d9a4e256e306028edb93e46ca692d4f439"
+      },
+      {
+        "path": "server/services/auth-service.ts",
+        "sha256": "9d48293385cc0f3884cfcbf64d2f6d459a9fe993c0bbda689d756e9d5000ae75"
+      }
+    ]
+  }
+}

@@ -45,6 +45,10 @@ jobs:
       - name: Build Standalone Package
         run: yarn package:standalone
 
+      - name: Verify Deployment Guide In Package
+        run: |
+          node -e "const fs=require('fs');const p='release/AuthCodePlatform/DEPLOYMENT.md';if(!fs.existsSync(p)||fs.statSync(p).size<1000){console.error('DEPLOYMENT.md missing from standalone package: '+p);process.exit(1)}console.log('Deployment guide included:',p,fs.statSync(p).size+' bytes')"
+
       - name: Archive Package (Windows)
         id: archive-windows
         if: runner.os == 'Windows'

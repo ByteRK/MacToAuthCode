@@ -21,4 +21,6 @@ execFileSync(process.execPath,[join(root,'node_modules','postject','dist','cli.j
 cpSync(join(root,'dist','public'),join(releaseDir,'public'),{recursive:true})
 cpSync(join(root,'deploy'),join(releaseDir,'deploy'),{recursive:true})
 copyFileSync(join(root,'config.example.json'),join(releaseDir,'config.example.json'))
+// End-user deployment guide at the package root; the tag workflow archives the whole releaseDir.
+copyFileSync(join(root,'deploy','DEPLOYMENT.md'),join(releaseDir,'DEPLOYMENT.md'))
 console.log(`Standalone package created: ${releaseDir}`)

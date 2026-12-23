@@ -1,0 +1,166 @@
+# 系统架构
+
+> **文档定位**：当前版本（`2.1.0`，含 2026-12 页面重构与 v2.1.0 旧接口清理）的运行形态、模块边界、关键请求链路、横切约束与扩展点；不重复部署步骤与逐字段接口清单。
+> **适用读者**：接手开发的工程师、评审改动的维护者、需要定位问题的 AI 代理。
+> **最后更新**：2026-12-24。与源码/测试冲突时以源码与测试为准；本轮改造历史与取舍见 [页面重构档案](page-redesign/README.md)（含 v2.1.0 后续变更补记），文档入口见 [技术文档总览](README.md)。
+
+## 1. 系统边界与运行形态
+
+- **单进程 HTTP 服务**：Fastify 5 同时提供 `/api/*` 接口与 `publicDir` 静态管理后台；设备接口、管理接口、后台页面**共用同一个监听端口**（默认 `8080`，冲突时顺序上探，见 [operations.md](operations.md)）。
+- **持久化**：仅使用 Node 内置 `node:sqlite`（`DatabaseSync`）。默认数据库 `<dataDir>/auth-platform.db`；打开时设置 `journal_mode=WAL`、`foreign_keys=ON`、`busy_timeout=30000`（`server/db/database.ts`）。
+- **无窗口、无 Electron、无 HTTPS**：产品仅面向可信局域网；只有一个管理员账号，不维护设备白名单；串口/USB 本地分发暂未实现，只保留 `server/hardware/adapter.ts` 的 `HardwareAdapter` 契约。
+- **按单进程、单实例部署设计**：启动自动迁移、审计归档定时器与备份恢复流程都假定同一 `dataDir` 只有一个服务持有者。不要多个实例共享同一数据目录；执行 `restore` 前必须停服。
+- **三个入口同一套代码**：源码入口 `server/main.ts`；开发用 `yarn dev`（tsx watch），构建后用 `yarn start`（`dist/server/main.js`），独立发行版为 Node SEA 可执行文件（平台相关，见 [operations.md](operations.md)）。
+- **接口兼容边界**：只有 `POST/OPTIONS /api/device/authorize` 与 `GET /healthz` 保留兼容承诺；管理端只有当前一套接口（v2.1.0 已移除全部旧管理端兼容接口、旧别名与旧后端 404 回退，见 [api.md §6.5](api.md#65-已移除的旧管理端接口一律-404)）。
+
+```text
+设备 / 脚本 ──HTTP──▶ POST /api/device/authorize ─┐
+管理员浏览器 ─HTTP──▶ 静态后台 + /api/admin/* ────┼─▶ Fastify（server/app.ts）
+运维 / 发布 ──CLI──▶ server/db/cli.ts ────────────┘        │
+                                                          ├─▶ services ─▶ repositories / SQLite
+                                                          ├─▶ data/audit-archives/audit-YYYY-MM.db（只读）
+                                                          └─▶ adb（execFile）/ Telnet（TCP）──▶ 现场设备
+```
+
+## 2. 目录与模块职责
+
+| 位置 | 职责 |
+|---|---|
+| `server/main.ts` | 加载配置 → `buildApp` → 端口回退监听 → 打印可访问 URL；失败退出码 1 |
+| `server/app.ts` | 装配 Fastify、插件、服务、全部路由、鉴权/设备日志 hook、静态与 SPA 回退；冻结接口源码位于此 |
+| `server/config.ts` | 命令行 / 环境变量 / JSON 文件 / 默认值四级配置解析与校验 |
+| `server/runtime/network.ts` | `listenWithPortFallback`（仅重试 `EADDRINUSE`/`EACCES`）与 `buildAccessUrls` |
+| `server/services/` | 业务编排：`distribution`（设备分配）、`inventory`（授权码增删改解绑）、`excel`（模板/预览/导入）、`import-batch`（批次台账）、`record`（记录查询）、`export`（配置驱动 XLSX）、`audit`/`audit-archive`（审计与归档）、`pid`、`production-counter`、`adb`、`telnet`、`auth` |
+| `server/repositories/auth-code-repository.ts` | `auth_codes` 查询、FIFO 领取、条件更新、分配分面与汇总 |
+| `server/routes/record-routes.ts` | 记录/归档/批次/导出路由（含 `records/log-archives`、`exports/assigned`、`exports/pid-remarks`）；在鉴权 hook 之后注册 |
+| `server/db/` | `database.ts`（连接与事务）、`migrations.ts`（v1→v3 迁移与台账）、`legacy-backfill.ts`、`restore.ts`、`cli.ts` |
+| `server/domain/` | `time.ts`（UTC 存储与显示时区）、`normalize.ts`（MAC/PID）、`errors.ts`（`HttpError`）、`excel-sheet.ts`（修正 xlsx dimension） |
+| `server/hardware/adapter.ts` | 串口/USB 等未来本地分发接口占位，当前无实现 |
+| `shared/contracts.ts` | 业务与页面 API 的 TypeScript 契约（记录、导入批次、查询参数等） |
+| `shared/record-config.ts` | 列/筛选/表单/详情/导出/动作/渲染器键的**唯一来源**，见 [data-and-records.md](data-and-records.md) |
+| `web/` | Vue 3 管理后台：`views/`、`layouts/`、`components/`、`api/`、`composables/`、`stores/`、`router.ts`、`navigation.ts`、`styles/`、`utils/`、`assets/fontawesome/` |
+| `tests/`、`tests/e2e/` | Vitest 19 文件 / 95 用例；真实 Chrome E2E（见 [development.md](development.md)） |
+| `scripts/` | `verify-frozen-endpoints.mjs`（冻结基线比对）、`verify-form-alignment.mjs`（表单对齐几何回归）、`check-doc-links.mjs`（文档相对链接检查） |
+| `tools/build-standalone.mjs`、`deploy/` | Node SEA 独立打包（把 `deploy/DEPLOYMENT.md` 复制到发行包根目录）；Windows 服务、Linux systemd 模板与最终用户部署指引 `deploy/DEPLOYMENT.md` |
+| `data/`、`artifacts/`、`.qa/` | 运行数据（敏感、已忽略）；本地验收产物（已忽略、可重生成）；本地 QA 隔离环境（已忽略） |
+
+**依赖方向**：路由/装配 → 服务 → 仓储 → SQLite；服务通过 `AuditService` 写审计；硬件写入服务复用 `DistributionService`。视图不直接访问 `fetch`/`/api/`，只经 `web/api/` 适配层。
+
+## 3. 服务装配与生命周期
+
+1. `server/main.ts` 调 `loadConfig()`；`buildApp(config, database?)` 打开数据库（默认 `new Database(config.databasePath)`，自动迁移）并实例化各服务。
+2. Fastify 插件：`@fastify/cookie`、`@fastify/formbody`、`@fastify/multipart`（文件 50 MB 上限）；JSON 请求体上限 50 MB；`'*'` 内容类型解析为字符串（兼容设备非标准 Content-Type）。
+3. 启动时立即执行一次审计归档 `runArchive()`，之后每 24 小时一次（`unref`）；归档异常只打印错误，不删除主库数据。`onClose` 清定时器并关闭数据库。
+4. 注册路由与 hook（顺序要点）：
+   - 设备路由 `/api/device/authorize`（POST/OPTIONS）与 `/healthz`（GET）先注册，**无鉴权、无 admin hook**。
+- `/api/admin/login`、`/api/admin/logout` 直接注册。**管理端只有当前一套路由**：`codes*`、`pids*`（含 `pids/remarks/import`）、`production-counters*`、`adb/*`、`telnet/*`、`imports/preview`、`imports`、`imports/template`；v2.1.0 已删除的 9 条旧管理端路径不注册——已登录访问为 404、未登录仍先被全局 preHandler 返回 401（见 [api.md §6.5](api.md#65-已移除的旧管理端接口一律-404)）。
+   - `preHandler` 对已注册的 `/api/admin/*` 路由（排除 `/api/admin/login` 前缀）校验 `auth_session` Cookie，失败返回 401 `{success:false,message:'未登录或登录已失效'}`。
+   - `registerRecordRoutes(...)` 在鉴权 hook 之后注册，因此全部记录/归档/批次/导出接口共用同一鉴权。
+   - 若 `publicDir` 存在，注册静态服务与 SPA 回退：GET 且非 `/api/` 的未匹配路径返回 `index.html`；其余未匹配 API 返回 404 `{success:false,message:'接口不存在'}`。**已移除的 `/api/admin/*` 旧路径**：未登录访问仍先被全局 `preHandler` 返回 401；已登录访问才进入未匹配处理返回 404（不会返回旧 payload）。
+5. `main.ts` 调 `listenWithPortFallback(app, host, port)`：对 `EADDRINUSE`/`EACCES` 从请求端口向上逐个尝试，成功后打印应用名与所有可访问 URL（`0.0.0.0`/`::` 时列出 `127.0.0.1` 与本机非 internal IPv4/IPv6）。
+
+**日志默认值**：`Fastify({ logger: config.debug === true })`，默认关闭访问日志；`onSend` 只对 `POST /api/device/authorize` 打印 `[设备授权请求]` 完整请求/响应（含载荷与授权码，需限制终端日志访问）；`--debug`/`AUTH_PLATFORM_DEBUG`/配置文件 `debug` 才启用全部请求日志。
+
+## 4. 关键请求链路
+
+### 4.1 设备授权（冻结）
+
+`POST /api/device/authorize` 由 `app.ts` 内联路由 + `devicePayload`/`parseDeviceText` + `DistributionService.distribute` 完成；详细协议见 [api.md](api.md#2-冻结接口)。
+
+1. **解析**：multipart 字段（文件部分丢弃）与 query 合并；对象 body 与 query 合并（body 覆盖 query）；字符串 body 依次尝试 JSON → `<mac>/<pid>` XML → URL 查询串 → `key: value`/`key=value` 行；仍为空时使用 query。
+2. **校验**：`mac`、`pid` 缺失或空串 → 400 对应文案；`normalizeMac`（去 `-`/`:`、转大写、12 位十六进制、输出 `AA:BB:CC:DD:EE:FF`）；`normalizePid`（trim，非空，≤100）。
+3. **事务内分配**（`BEGIN IMMEDIATE`）：
+   1. `findAssigned(pid, mac)` 命中 → 记 `reused` 审计，返回原记录（`mode:'reused'`），**不再消耗库存、不递增计数**。
+   2. `pid_distribution_controls.active === 0` → 记 `distribution_stopped`，409。
+   3. `claimNext` 按 `id` 升序取该 PID 第一条 `available` 记录并条件更新为 `assigned`；无库存 → 记 `exhausted`，409。
+   4. 成功：`ProductionCounterService.increment(pid)`（仅活动任务 +1）→ 记 `assigned` 审计 → 200（`mode:'assigned'`）。
+4. **冻结语义**：复用检查在“分发停止”检查之前，所以已停止的 PID 仍对同一 `PID+MAC` 返回原授权码；新设备才被 409 拒绝。CORS 由 `onSend` 添加到所有 `/api/device/` 响应；`OPTIONS` 返回 204。
+
+### 4.2 管理端请求
+
+- 浏览器先加载静态 SPA；`web/router.ts` 的 `beforeEach` 调 `session.ensure()`（`GET /api/admin/session`）做登录与权限守卫；登录后 `auth_session` Cookie（`httpOnly`、`SameSite=Strict`、`Path=/`）随请求发送。
+- `web/api/client.ts` 统一 fetch：自动补 JSON `Content-Type`、把失败归一为 `ApiError`、把 401（登录与会话探测除外）转为 `auth:expired` 事件；下载走 `downloadFile`（blob + `Content-Disposition` 解析）。
+- 路由组：认证/时间/总览 → 生产计数 → PID/备注/分发 → 授权码 CRUD → ADB/Telnet → 归档/原始日志 → 导入/导出 → 页面 v2 记录/批次/导出。完整清单见 [api.md](api.md)。
+
+### 4.3 批量导入（预览 → 确认 → 批次台账）
+
+- `POST /api/admin/imports/preview` 只读：解析首个工作表（`expandSheetRange` 修正偏小 dimension）、校验、按 `PID+DID` 分区，返回总数/可导入/重复/默认批次/`existingBatch`；**不写库**；只读 `sourceBatch`/`defaultPid` 两个 camelCase 字段。
+- `POST /api/admin/imports` 在单个事务里：`runKey` 幂等检查 → 重新分区（防止预览后库存变化）→ 创建或合并批次、写 run → 插入 `auth_codes` 与 `import_batch_rows` → 写**唯一一条** `audit_logs(action='imported', entity_type='import_batch')` 摘要 → 回填 `run.audit_log_id` → 提交；返回 `batchId/batchKey/runId/runCount/status/...`。字段只认 camelCase（`sourceBatch/defaultPid/runKey/batchKey/fileName`，`fileName` 缺省回退上传文件名）；旧 `/api/admin/import*` 已移除。
+- 失败：事务回滚后**另起事务**记录 failed 批次/run、错误行与 1 条失败摘要，再抛出原错误；记录失败时的异常不掩盖原始错误。
+- 批次聚合、回填、行号与事务细节见 [data-and-records.md](data-and-records.md#5-导入与批次聚合)。
+
+### 4.4 操作记录、归档与导出
+
+- `RecordService` 是页面与导出共用的查询层（归档列表走 `GET /api/admin/records/log-archives`）：
+  - **实时**：一条 SQL `UNION ALL` 合并“非 `imported` 审计（LEFT JOIN 备注）”与“每个 `import_batches` 一行汇总”；`imported` 的原始 `audit_logs` 行不再直接出现在记录列表；筛选、搜索、排序、分页、`total` 全在 SQLite 内完成。
+  - **归档**：只读打开 `audit-<YYYY-MM>.db`；旧 `imported + entity_type='auth_code'` 行按 `(date, message)` 聚合为历史摘要（`archive-import-rows` 懒加载原始行，`ROW_NUMBER()` 先编号后过滤，行号稳定）；新式 `entity_type='import_batch'` 摘要按普通审计行显示。
+- 导出 `ExportService` 复用 `RecordService.allAllocations/allLogs` 与 `shared/record-config.ts` 的 `exportFields`，做点路径取值、格式化与显示时区转换，生成 XLSX；当前路径为 `exports/allocations`、`exports/assigned`、`exports/logs`（备注导出为 `exports/pid-remarks` JSON，模板为 `imports/template`）。旧 `/export/*`、`/pids/remarks/export` 路径已移除。
+- 前端 `LogsView` 用 `mergeOperationRecordPage` 把 5 秒自动刷新结果按 `key` 就地合并（同批次更新、新批次入顶），不会重复追加行。细节见 [data-and-records.md](data-and-records.md#6-操作记录查询与导出)。
+
+### 4.5 ADB / Telnet 授权写入
+
+- 两者都是**服务端主动外连/执行**：先读设备网卡 MAC（ADB 用 `adb -s <serial> shell cat /sys/class/net/<iface>/address`；Telnet 用交互式 shell 的 `cat`），再调用同一个 `DistributionService.distribute(mac, pid, clientIp)` 完成常规分配；随后替换 `{{pid}}`/`{{did}}`/`{{license}}` 模板，写入设备端绝对路径并 `sync`。
+- **分配成功后写入或同步失败不退回授权码**：授权码保持 `assigned`，写 `*_write_failed` 审计并返回带“已分配并保持绑定”的说明；成功写 `*_write_succeeded`。重启设备（ADB `reboot` / Telnet `reboot`）由页面二次确认后调用，不要求操作密码，**不写审计**。
+- ADB 依赖宿主机 `PATH` 中的 `adb`（`execFile`，15 秒超时）；Telnet 用 Node `net` 实现最小交互式客户端（处理 IAC 协商/ANSI、常见提示符、无用户名或空凭据直接进 shell），写入用 `base64 -d` 保真并执行 `sync`；审计快照不含密码。两者表单保存在浏览器 `localStorage`（Telnet 含密码）。
+- 未来串口/USB 等本地写入的契约在 `server/hardware/adapter.ts`，当前未接入路由。
+
+### 4.6 审计归档
+
+`AuditArchiveService.archive()` 以 UTC 计算 90 天截止时间，按 UTC 月份处理：把主库中 `created_at < cutoff` 的日志按 500 行一批写入 `data/audit-archives/audit-YYYY-MM.db`（`INSERT OR IGNORE`，`UNIQUE(source_id, created_at)`），逐行校验确实写入后，再在事务中删除主库对应行并校验删除数；失败时不删主库。启动时执行一次，之后每 24 小时执行一次；没有独立的手动归档命令（重启可触发检查）。归档查询只读，不做写入；归档库不参与导入批次回填。
+
+### 4.7 数据库迁移与恢复
+
+- `Database` 构造时自动运行 `runMigrations`（可用 `migrate:false` 跳过，仅工具场景）：按 `schema_meta`、实际结构检测与 `schema_migrations` 台账交叉确定版本；有 pending 且库已存在时先 `VACUUM INTO` 备份并 `quick_check`；每个迁移单独事务，失败回滚、记 failed 台账、写 `<dataDir>/migration.log` 后抛 `MigrationError` 中止启动。
+- 已应用迁移的 `checksum` 每次打开都校验；篡改、未知版本、版本超前、台账与实际结构矛盾均拒绝启动；`restore` 先验证备份、再备份当前库、原子替换并在校验失败时尝试回滚。
+- 细节、CLI 与真实数据状态见 [data-and-records.md](data-and-records.md#7-迁移与恢复) 与 [operations.md](operations.md#4-数据目录迁移与恢复)。
+
+## 5. 前端架构
+
+| 层次 | 实现与约束 |
+|---|---|
+| 路由与壳 | Vue Router `createWebHistory`；`LoginView` 与 `AppLayout` 同步加载，业务视图全部 `() => import(...)` 懒加载；`/` 总览、`/production-counters`、`/pids`、`/inventory`、`/import`、`/adb-writer`、`/telnet-writer`、`/allocations`、`/logs`、通配 404 |
+| 会话 | `web/stores/session.ts` 缓存 `username/permissions`；路由 `meta.permission` 与 `navigation.ts` 过滤；单管理员 `permissions:['*']`，服务端仍以 Cookie 校验为最终边界 |
+| 适配层 | `web/api/*` 按领域拆分（`recordsApi`、`importApi`、`codesApi`、`pidsApi`、`countersApi`、`hardwareApi`、`exportsApi`、`authApi`、`dashboardApi`）；`client.ts` 统一错误/401/下载；`query.ts` 拼查询串；**直接请求当前路径，无旧后端 404 回退**（`legacyLogToRecord` 等已删除） |
+| 元数据与错误态 | 页面以随包 `shared/record-config.ts` 作为初始元数据渲染，`record-schema` 成功后替换；schema 请求失败保留随包元数据（同一份共享配置，不是旧后端兼容回退）；批次/列表失败显示错误与重试，不再回退空列表或旧接口 |
+| 记录组件 | `RecordTable`、`RecordFilters`、`SchemaForm`、`RecordDetail`、`RecordCell`、`BatchDetailDrawer` 全部消费 `shared/record-config.ts` 的字段定义；`RecordCell` 集中映射 16 种渲染器 |
+| 交互基础 | `AppDialog`/`ConfirmDialog`/`AppDrawer`/`AppPagination`/`StatePanel`/`ToastHost`/`useToast`/`FileDropzone`/`useAutoRefresh`/`useMediaQuery`；视图禁用 `ElMessage(Box)` |
+| 样式与图标 | 样式集中在 `web/styles/`（`tokens.css` 为唯一原始视觉值来源，`base/components/element/pages-*/fontawesome.css`）；页面与组件无 `<style>`、无散落视觉值；图标仅本地 FontAwesome 7 Pro 子集（Solid），无 Lucide 或其他图标库；完整规范见 [02-design-system.md](page-redesign/02-design-system.md) |
+| 时间 | 后端返回 UTC 文本；`web/utils/time.ts` 从 `/api/admin/time` 取服务端显示时区，`formatDateTime/formatDate/formatTimeOfDay` 是唯一渲染入口 |
+| 响应式与主题 | `Porcelain & Pine`；浅/深色跟随 `prefers-color-scheme`、`prefers-reduced-motion`；≤1024px 侧栏变抽屉，≤768px 表格变卡片；`.field-stack` 必须 flex column、`.form-grid`/`.import-fields` 必须 `align-items:start`（D-15 修复，禁止回退 Grid 自动行） |
+
+静态约束由 `tests/design-system.test.ts` 锁定（5 项：图标/子集、样式集中、视图隔离 fetch 与 `/api/` 及 `ElMessage`、键盘搜索/遮罩守卫、表单对齐）；行为与视觉细节见 [page-redesign/01](page-redesign/01-规范与改造清单.md)、[page-redesign/02](page-redesign/02-design-system.md)。
+
+## 6. 横切约束与不变量
+
+- **冻结边界**：`POST/OPTIONS /api/device/authorize` 与 `GET /healthz` 的路径、方法、解析、响应、鉴权、错误码、时序不可变；由 `tests/device-api.test.ts`、`tests/endpoint-contract.test.ts`、`scripts/verify-frozen-endpoints.mjs` 锁定。详见 [.agents/business-rules.md](../.agents/business-rules.md) 与 [api.md](api.md#2-冻结接口)。
+- **唯一兼容面**：v2.1.0 起管理端旧接口、旧导出/template 路径、`page_size`、单数 `action` 与导入 snake_case 字段全部移除。旧管理端路径没有路由：**已登录 → 404 `{success:false,message:'接口不存在'}`；未登录 → 仍先被 `/api/admin/*` 全局 preHandler 拦截返回 401**（不会返回旧 payload）。不得以“兼容”为名把旧路由、别名或前端 404 回退加回来；只有冻结设备接口与 `/healthz` 保留兼容承诺。
+- **事务与并发**：所有写事务用 `BEGIN IMMEDIATE`；设备分配在同一事务内完成“查已分配 → 查开关 → 领取 → 计数 → 审计”；WAL 与 30 秒 `busy_timeout` 只解决锁等待，不改变单实例假设。
+- **时间**：数据库、归档、设备接口与批次时间字段均为 UTC 文本 `YYYY-MM-DD HH:MM:SS`；显示时区由 `--timezone`/`AUTH_PLATFORM_TIMEZONE`/配置决定（IANA，默认系统时区，空值跟随系统，非法拒绝启动）；页面、终端日志、导出、默认批次名与导出文件名统一使用该时区。
+- **鉴权**：单管理员；登录密码与授权码操作密码独立；编辑/解绑/删除由服务端校验 `operationPassword`，不回退登录密码；会话令牌 HMAC-SHA256、8 小时有效，签名密钥为**进程级随机值**，服务重启后旧 Cookie 失效（预期行为）。
+- **数据安全**：已应用迁移（v1–v3）与 checksum 不可改，只能新增版本；旧表只增表/回填，不改写；真实 `data/` 是运行数据且随业务使用变化（已迁移 v3；不要写死审计/日志计数），测试只用副本或 `QA_LEGACY_DATA_DIR` 基线源；归档库只读；`data/`、`artifacts/`、`.qa/` 不入 Git。
+- **审计优先**：设备分配/复用/拒绝、授权码与 PID 变更、导入批次、ADB/Telnet 写入结果、生产计数启停均写 `audit_logs`；写审计与业务写通常在同一事务内。
+
+## 7. 扩展点速查
+
+| 需求 | 落点 | 先读 |
+|---|---|---|
+| 新增记录列/筛选/表单/详情/导出 | 优先只改 `shared/record-config.ts`；新筛选再改 `RecordService`/仓储白名单 | [data-and-records.md §4](data-and-records.md#4-记录模型单一配置源)、`page-redesign/01` §4/§9 |
+| 新增审计动作 | `AUDIT_ACTIONS` 增加标签/色调；调用 `AuditService.record` | `shared/record-config.ts`、`page-redesign/01` §9 |
+| 新增管理接口 | 新 service + `server/app.ts`（鉴权 hook 之后）或 `record-routes.ts`；`shared/contracts.ts`；`web/api/` 适配器；**只加当前路径，不恢复旧接口/别名/回退** | [api.md](api.md)、`tests/records-api.test.ts` |
+| 新增页面 | `web/navigation.ts` + `web/router.ts` 懒加载 + 视图 + 适配器 + `pages-*.css`；禁止直接 fetch/内联样式 | [.agents/frontend.md](../.agents/frontend.md)、`page-redesign/01` §9 |
+| 数据库结构变化 | 新增迁移版本（v4…），不改 v1–v3；更新 `LATEST_SCHEMA_VERSION` 与测试 | [data-and-records.md §9](data-and-records.md#9-迁移与数据变更检查清单)、[.agents/backend-data.md](../.agents/backend-data.md) |
+| 串口/USB 本地分发 | 实现 `HardwareAdapter` 并在服务层接入；**不要**修改冻结设备接口语义 | `server/hardware/adapter.ts` |
+| 配置项 / 部署 | `server/config.ts`、`config.example.json`、`deploy/`、`deploy/DEPLOYMENT.md`、`tools/build-standalone.mjs`、tag workflow（校验发行包内含 `DEPLOYMENT.md`） | [operations.md](operations.md)、[deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)、[.agents/configuration.md](../.agents/configuration.md) |
+
+## 8. 相关文档与代码入口
+
+| 主题 | 入口 |
+|---|---|
+| 技术文档总览 / AI 路由 | [docs/README.md](README.md) · [AGENTS.md](../AGENTS.md) · [.agents/README.md](../.agents/README.md) |
+| 接口与冻结边界 | [docs/api.md](api.md) · `server/app.ts` · `server/routes/record-routes.ts` · `tests/device-api.test.ts` · `tests/endpoint-contract.test.ts` |
+| 数据、迁移、导入聚合 | [docs/data-and-records.md](data-and-records.md) · `server/db/` · `shared/record-config.ts` · `tests/db-migration.test.ts` |
+| 配置、部署、恢复、发版 | [docs/operations.md](operations.md) · `server/config.ts` · `deploy/` · `tools/build-standalone.mjs` |
+| 最终用户部署指引（随发行包） | [deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md) · [operations.md](operations.md) |
+| 开发、测试、E2E | [docs/development.md](development.md) · `tests/e2e/README.md` · `scripts/` |
+| 改造历史与设计规范 | [page-redesign/README.md](page-redesign/README.md)（顶部 v2.1.0 后续变更） · [01-规范与改造清单.md](page-redesign/01-规范与改造清单.md) · [02-design-system.md](page-redesign/02-design-system.md) · [04-使用测试报告.md](page-redesign/04-使用测试报告.md) |
+| 开发规则与易错点 | [../.agents/business-rules.md](../.agents/business-rules.md) · [../.agents/frontend.md](../.agents/frontend.md) · [../.agents/backend-data.md](../.agents/backend-data.md) · [../.agents/pitfalls.md](../.agents/pitfalls.md) |

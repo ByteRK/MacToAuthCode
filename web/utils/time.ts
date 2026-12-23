@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { api } from '../api/client'
+import { authApi } from '../api/authApi'
 
 /**
  * Display time policy for admin pages.
@@ -13,7 +13,7 @@ let pending: Promise<void> | null = null
 
 export function ensureServerTimeZone(): Promise<void> {
   if (!pending) {
-    pending = api<{ timeZone: string }>('/api/admin/time')
+    pending = authApi.time()
       .then((data) => { if (data?.timeZone) timeZone.value = data.timeZone })
       // Not signed in yet or the request failed: retry on the next render instead of caching the failure.
       .catch(() => { pending = null })

@@ -1,0 +1,151 @@
+# 授权码分发平台 · 部署指引
+
+本文件随独立发行包一起分发（位于程序本体同目录）。它面向直接使用发行包的管理员/运维人员，不要求安装 Node.js。
+
+> 源码开发、接口、数据与测试文档见仓库 `docs/`；本文件只讲「拿到发行包后怎么跑起来」。
+
+## 1. 发行包里有什么
+
+```text
+AuthCodePlatform.exe（Windows）或 AuthCodePlatform（Linux / macOS）   程序本体
+public/                管理后台静态页面（必须与程序本体保持相对位置）
+deploy/                服务安装示例（Windows 服务脚本、Linux systemd 模板）
+DEPLOYMENT.md          本部署指引
+config.example.json    配置示例（复制为 config.json 后按需修改）
+```
+
+首次启动会在数据目录自动创建 `data/`（数据库、备份、归档、迁移日志）。发行包按操作系统/架构分别构建；请下载与目标机器匹配的版本（Windows x64 / Linux x64 / macOS arm64）。没有对应架构时需在目标系统按仓库文档重新打包。
+
+## 2. 运行要求
+
+- 操作系统：Windows 10/11 或 Windows Server、主流 Linux 发行版、macOS（Apple Silicon）；具体以发行包构建平台为准。
+- 架构：与发行包标注一致（x64 / arm64）。
+- 网络：管理后台与设备接口共用同一个 HTTP 端口（默认 `8080`），默认监听 `0.0.0.0`；请放行实际使用的端口。
+- 数据目录：程序所在目录必须可写（默认 `./data`），或通过配置指定其他可写目录。
+- 可选组件：使用 ADB 写入需要宿主机安装 Android SDK Platform Tools 且 `adb` 在服务进程 `PATH` 中；使用 Telnet 写入需要目标设备网络可达。不使用的功能无需准备。
+- 本程序仅提供 HTTP，不含 HTTPS，设计用于可信局域网；不要直接暴露到公网。需要跨网访问时，应在反向代理层终止 TLS 并限制来源。
+
+## 3. 首次启动
+
+### 方式 A：命令行参数（推荐先这样验证）
+
+Windows（PowerShell，在发行包目录执行）：
+
+```powershell
+.\AuthCodePlatform.exe --host 0.0.0.0 --port 8080 `
+  --admin-user admin --admin-password "<请替换为管理员登录强密码>" `
+  --operation-password "<请替换为另一个独立的授权码操作强密码>" `
+  --data-dir .\data --timezone Asia/Shanghai
+```
+
+Linux / macOS（在发行包目录执行）：
+
+```bash
+chmod +x ./AuthCodePlatform
+./AuthCodePlatform --host 0.0.0.0 --port 8080 \
+  --admin-user admin --admin-password '<管理员登录强密码>' \
+  --operation-password '<另一个独立的授权码操作强密码>' \
+  --data-dir ./data --timezone Asia/Shanghai
+```
+
+- **管理员登录密码**与**授权码操作密码**必须不同。源码内置了开发默认值；生产环境必须通过参数/环境变量/配置文件覆盖，且不要把密码写进公开文档或日志。
+- 授权码编辑、解除绑定、删除时需要输入“授权码操作密码”；不要把它与登录密码混用。
+- 首次启动会创建数据库并自动执行结构迁移；若数据目录中已有旧版数据库，会先自动备份到 `data/backups/`，再迁移。**旧库升级前建议先手动复制整个 `data/` 目录留档。**
+- 启动成功会打印访问地址（本机/局域网多个 IP + 实际端口）；浏览器打开该地址进入管理后台。若端口被占用，程序会自动尝试更大的可用端口，请以启动日志中的最终端口为准。
+
+### 方式 B：配置文件（更适合长期运行）
+
+1. 复制 `config.example.json` 为 `config.json`（或任意 `.json` 文件）。
+2. 按实际环境修改并保存，例如：
+
+```json
+{
+  "appName": "授权码分发平台",
+  "host": "0.0.0.0",
+  "port": 8080,
+  "debug": false,
+  "adminUser": "admin",
+  "adminPassword": "替换为管理员登录强密码",
+  "operationPassword": "替换为独立的授权码操作强密码",
+  "dataDir": "./data",
+  "publicDir": "./public",
+  "timezone": "Asia/Shanghai"
+}
+```
+
+3. 在发行包目录启动：`.\AuthCodePlatform.exe`（Windows）或 `./AuthCodePlatform`（Linux/macOS）；也可用 `--config <文件路径>` 指定其他配置文件。
+
+- 配置优先级：**命令行参数 > 环境变量 > JSON 配置文件 > 内置默认值**。
+- `config.json` 里的相对 `dataDir` / `publicDir` 以配置文件所在目录为基准；发行包请保留 `"publicDir": "./public"`。
+- 常用环境变量（与命令行一一对应）：`AUTH_PLATFORM_HOST`、`AUTH_PLATFORM_PORT`、`AUTH_PLATFORM_ADMIN_USER`、`AUTH_PLATFORM_ADMIN_PASSWORD`、`AUTH_PLATFORM_OPERATION_PASSWORD`、`AUTH_PLATFORM_DATA_DIR`、`AUTH_PLATFORM_PUBLIC_DIR`、`AUTH_PLATFORM_TIMEZONE`、`AUTH_PLATFORM_DEBUG`、`AUTH_PLATFORM_NAME`。
+- 显示时区用 IANA 名称（如 `Asia/Shanghai`）；数据库/归档按 UTC 存储，页面、导出与批次名按该时区显示。不指定时跟随系统时区；填错时区名会拒绝启动。
+- 调试：默认只打印设备授权请求/响应；需要完整 HTTP 调试日志时设置 `--debug` 或 `"debug": true`。设备请求日志含授权码与载荷，请按敏感日志保护。
+
+## 4. 验证服务
+
+1. 浏览器打开启动日志中的地址，应出现登录页并可用管理员账号登录。
+2. 健康检查：
+   - 浏览器打开 `http://<主机>:<实际端口>/healthz`，应返回 `{"success":true,"message":"ok"}`；或
+   - `curl -i http://127.0.0.1:<实际端口>/healthz`
+3. 如无法访问：确认进程仍在运行、端口与防火墙、`public/` 是否与可执行文件同目录（或 `publicDir` 配置正确）；查看启动日志中的最终端口与错误。
+
+## 5. 注册为系统服务（长期运行）
+
+### Windows
+
+`deploy/windows/install-service.ps1` 为示例脚本（以管理员 PowerShell 运行）：
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\deploy\windows\install-service.ps1 -ServiceName AuthCodePlatform -Port 8080 `
+  -AdminUser admin -AdminPassword "<管理员登录强密码>" -OperationPassword "<操作强密码>" `
+  -TimeZone Asia/Shanghai
+```
+
+- 脚本会用 `sc.exe` 注册自动启动服务，并把密码写入服务启动命令行；请限制主机管理员权限，不要共享服务配置。
+- 若服务未启动或立即退出，检查 `sc.exe query AuthCodePlatform`、Windows 事件查看器与服务 `binPath` 路径（发行包请整体保留在同一目录，不要只移动 `.exe`）。
+- 升级：先停止服务，替换程序本体与 `public/`、`deploy/`、`DEPLOYMENT.md`，保留 `data/` 与 `config.json`，再启动。
+
+### Linux（systemd）
+
+发行包内 `deploy/linux/` 提供 `auth-code-platform.service` 与 `auth-code-platform.env.example`；示例假设安装在 `/opt/auth-code-platform`：
+
+1. 将发行包内容放到 `/opt/auth-code-platform`（保留可执行权限），数据目录如 `/opt/auth-code-platform/data`。
+2. 复制环境文件示例为 `/etc/auth-code-platform.env`，设置 `AUTH_PLATFORM_ADMIN_PASSWORD`、`AUTH_PLATFORM_OPERATION_PASSWORD` 等；把权限限制为仅服务用户可读（如 `chmod 600`）。
+3. 参考模板调整 `WorkingDirectory`、`ExecStart`、`User`（建议专用低权限用户）与数据目录权限。
+4. `sudo cp deploy/linux/auth-code-platform.service /etc/systemd/system/`，然后 `sudo systemctl daemon-reload && sudo systemctl enable --now auth-code-platform`。
+5. `sudo systemctl status auth-code-platform`、`journalctl -u auth-code-platform -f` 查看状态与日志。
+
+> 模板仅为起点；不同发行版的用户/权限策略不同，请按实际环境调整。
+
+## 6. 备份、升级与回滚
+
+- **备份**：停机后复制整个 `data/` 目录（包含 `auth-platform.db`、`-wal`、`-shm`、`backups/`、`audit-archives/`、`migration.log`）；或至少复制主库与 WAL/SHM。不要在服务运行时只复制单个数据库文件。
+- **升级**：停止服务 → 备份 `data/` 与 `config.json` → 替换程序本体、`public/`、`deploy/`、`DEPLOYMENT.md`（不要覆盖 `data/` 和 `config.json`）→ 启动。程序会自动检查并迁移数据库；迁移前会自动备份到 `data/backups/`，日志写入 `data/migration.log`。
+- **回滚程序**：停止服务 → 换回旧程序本体/`public/` → 启动（若旧程序不识别新结构，请按下一行恢复数据备份）。
+- **回滚数据**：停止服务 → 用 `data/backups/pre-migration-v2-*.db` 或你手动留档的旧库替换 `data/auth-platform.db`，并删除同目录 `auth-platform.db-wal`、`auth-platform.db-shm` → 启动（新程序会自动重新迁移）。若使用源码部署，仓库还提供 `yarn db:status`、`yarn db:migrate`、`yarn db:restore <backup> --force` 等安全维护命令；独立可执行发行包不包含该 Node CLI，使用文件级备份/恢复即可。
+- **不要**删除 `data/backups/`、`audit-archives/` 或修改正在使用中的数据库；恢复前必须确认服务已停止。
+
+## 7. 常见问题
+
+| 现象 | 排查 |
+|---|---|
+| 打开页面 404 / 白屏 | 确认 `public/` 与可执行文件保持相对位置，或 `publicDir` 指向正确的 `public/`；确认访问的是启动日志中的最终端口 |
+| 登录失败 | 核对实际生效的管理员账号/密码（命令行 > 环境变量 > 配置文件 > 默认值）；确认没有沿用示例占位密码 |
+| 端口被占用或启动报 `EACCES` | 换端口，或查看 Windows 保留端口范围（`netsh interface ipv4 show excludedportrange protocol=tcp`）；程序可能已自动切换端口，请查启动日志 |
+| 页面时间不对 | 设置 `--timezone` / `AUTH_PLATFORM_TIMEZONE` / `timezone`（IANA 名称，如 `Asia/Shanghai`）；保存后重启 |
+| ADB 写入提示找不到设备/命令 | 宿主机安装 Platform Tools，确保运行服务的进程 `PATH` 包含 `adb`；先在终端执行 `adb devices` 验证 |
+| Telnet 写入失败 | 确认设备 IP、端口、可选用户名/密码正确，且设备支持交互式登录提示符及写入/同步所需命令；分配后写入失败不会自动退码，请查看操作记录的失败原因 |
+| 升级后旧数据看不到 | 确认升级没有覆盖/移动 `data/`；查看 `data/migration.log` 与 `data/backups/`；旧库应自动迁移，迁移失败时程序会拒绝启动并写日志 |
+| 杀毒/防火墙拦截 | 放行实际监听端口与程序本体；管理后台只使用 HTTP，仅在可信局域网使用 |
+
+## 8. 安全清单（上线前）
+
+- [ ] 已替换默认管理员密码与默认操作密码，且两者不同、足够强。
+- [ ] 只监听在受控网络接口/防火墙内；没有直接暴露公网；如需跨网已加 TLS 反向代理与访问控制。
+- [ ] 已明确 `dataDir` 位置并制定备份策略；备份文件访问权限受控。
+- [ ] 如启用 ADB/Telnet：宿主机/设备访问范围受控，操作密码只告知授权人员。
+- [ ] 升级/恢复前已停机并留存 `data/` 整目录备份。
+- [ ] 记住：平台不维护设备白名单，设备领取接口按 PID + MAC 规则公开提供；请通过网络边界控制来源。
+
+更完整的配置项、迁移/恢复机制、接口与运维说明见仓库 `docs/operations.md` 与 `docs/README.md`。

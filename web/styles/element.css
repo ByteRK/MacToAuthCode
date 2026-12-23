@@ -1,0 +1,1140 @@
+/*
+ * Element Plus bridge. Element Plus provides behaviour (focus trapping, poppers,
+ * tables, form controls); every visual value is routed through our tokens.
+ * Internal affordance glyphs (carets, clear, pagination arrows) are replaced by the
+ * bundled FontAwesome 7 Pro face so the interface never mixes icon families.
+ */
+
+:root,
+html.dark {
+  --el-font-family: var(--font-sans);
+  --el-font-size-base: var(--text-base);
+  --el-font-size-small: var(--text-xs);
+  --el-font-size-extra-small: 11px;
+  --el-font-weight-primary: var(--weight-semibold);
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 8px;
+  --el-border-radius-round: var(--radius-pill);
+  --el-component-size: var(--control-h);
+  --el-component-size-small: var(--control-h-sm);
+  --el-component-size-large: var(--control-h-lg);
+  --el-color-primary: var(--accent);
+  --el-color-primary-light-3: color-mix(in srgb, var(--accent) 72%, var(--surface));
+  --el-color-primary-light-5: color-mix(in srgb, var(--accent) 48%, var(--surface));
+  --el-color-primary-light-7: color-mix(in srgb, var(--accent) 28%, var(--surface));
+  --el-color-primary-light-8: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  --el-color-primary-light-9: var(--accent-soft);
+  --el-color-primary-dark-2: var(--accent-hover);
+  --el-color-success: var(--success);
+  --el-color-success-light-9: var(--success-soft);
+  --el-color-warning: var(--warning);
+  --el-color-warning-light-9: var(--warning-soft);
+  --el-color-danger: var(--danger);
+  --el-color-danger-light-9: var(--danger-soft);
+  --el-color-error: var(--danger);
+  --el-color-error-light-9: var(--danger-soft);
+  --el-color-info: var(--info);
+  --el-color-info-light-9: var(--info-soft);
+  --el-bg-color-page: var(--canvas);
+  --el-bg-color: var(--surface);
+  --el-bg-color-overlay: var(--surface);
+  --el-fill-color-blank: var(--surface);
+  --el-fill-color: var(--surface-secondary);
+  --el-fill-color-light: var(--surface-secondary);
+  --el-fill-color-lighter: var(--surface-secondary);
+  --el-fill-color-extra-light: var(--surface-secondary);
+  --el-fill-color-dark: var(--surface-tertiary);
+  --el-fill-color-darker: var(--surface-tertiary);
+  --el-text-color-primary: var(--ink);
+  --el-text-color-regular: var(--ink);
+  --el-text-color-secondary: var(--ink-secondary);
+  --el-text-color-placeholder: var(--input-placeholder);
+  --el-text-color-disabled: var(--button-disabled-ink);
+  --el-border-color: var(--line-strong);
+  --el-border-color-light: var(--line);
+  --el-border-color-lighter: var(--line-subtle);
+  --el-border-color-extra-light: var(--line-subtle);
+  --el-border-color-dark: var(--line-strong);
+  --el-border-color-darker: var(--line-strong);
+  --el-box-shadow: var(--shadow-md);
+  --el-box-shadow-light: var(--shadow-sm);
+  --el-box-shadow-lighter: var(--shadow-xs);
+  --el-box-shadow-dark: var(--shadow-lg);
+  --el-mask-color: var(--overlay);
+  --el-mask-color-extra-light: var(--scrim);
+  --el-disabled-bg-color: var(--button-disabled-bg);
+  --el-disabled-text-color: var(--button-disabled-ink);
+  --el-disabled-border-color: var(--line);
+  --el-overlay-color-lighter: var(--overlay);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Buttons                                                                    */
+/* -------------------------------------------------------------------------- */
+
+.el-button {
+  --el-button-font-weight: var(--weight-semibold);
+  --el-button-text-color: var(--button-secondary-ink);
+  --el-button-bg-color: var(--button-secondary-bg);
+  --el-button-border-color: var(--button-secondary-border);
+  --el-button-hover-text-color: var(--ink);
+  --el-button-hover-bg-color: var(--button-secondary-hover);
+  --el-button-hover-border-color: var(--line-strong);
+  --el-button-active-text-color: var(--ink);
+  --el-button-active-bg-color: var(--surface-tertiary);
+  --el-button-active-border-color: var(--line-strong);
+  --el-button-disabled-text-color: var(--button-disabled-ink);
+  --el-button-disabled-bg-color: var(--button-disabled-bg);
+  --el-button-disabled-border-color: var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: var(--control-h);
+  height: auto;
+  padding: 0 14px;
+  border-radius: var(--control-radius);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: var(--shadow-xs);
+  transition: var(--transition-control);
+}
+
+.el-button + .el-button {
+  margin-left: 0;
+}
+
+.el-button .app-icon {
+  font-size: 12.5px;
+}
+
+.el-button:hover {
+  transform: translateY(-0.5px);
+}
+
+.el-button:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.el-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--focus-ring-soft);
+}
+
+.el-button--primary {
+  --el-button-text-color: var(--button-primary-ink);
+  --el-button-bg-color: var(--button-primary-bg);
+  --el-button-border-color: transparent;
+  --el-button-hover-text-color: var(--button-primary-ink);
+  --el-button-hover-bg-color: var(--button-primary-hover);
+  --el-button-hover-border-color: transparent;
+  --el-button-active-text-color: var(--button-primary-ink);
+  --el-button-active-bg-color: var(--button-primary-active);
+  --el-button-active-border-color: transparent;
+  --el-button-disabled-text-color: color-mix(in srgb, var(--ink-on-accent) 74%, transparent);
+  --el-button-disabled-bg-color: color-mix(in srgb, var(--accent) 54%, var(--surface));
+  --el-button-disabled-border-color: transparent;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--accent) 32%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.el-button--danger {
+  --el-button-text-color: var(--button-danger-ink);
+  --el-button-bg-color: var(--button-danger-bg);
+  --el-button-border-color: transparent;
+  --el-button-hover-text-color: var(--button-danger-ink);
+  --el-button-hover-bg-color: var(--button-danger-hover);
+  --el-button-hover-border-color: transparent;
+  --el-button-active-text-color: var(--button-danger-ink);
+  --el-button-active-bg-color: var(--button-danger-active, var(--button-danger-hover));
+  --el-button-active-border-color: transparent;
+  --el-button-disabled-text-color: color-mix(in srgb, #fff 74%, transparent);
+  --el-button-disabled-bg-color: color-mix(in srgb, var(--danger) 55%, var(--surface));
+  --el-button-disabled-border-color: transparent;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--danger) 28%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.el-button--success {
+  --el-button-text-color: var(--button-primary-ink);
+  --el-button-bg-color: var(--success-solid);
+  --el-button-border-color: transparent;
+  --el-button-hover-bg-color: var(--success-solid-hover);
+  --el-button-hover-text-color: var(--button-primary-ink);
+  --el-button-hover-border-color: transparent;
+  --el-button-active-bg-color: var(--success-solid-active);
+  --el-button-active-border-color: transparent;
+}
+
+.el-button--warning {
+  --el-button-text-color: var(--button-warning-ink);
+  --el-button-bg-color: var(--button-warning-bg);
+  --el-button-border-color: transparent;
+  --el-button-hover-bg-color: var(--button-warning-hover);
+  --el-button-hover-text-color: var(--button-warning-ink);
+  --el-button-hover-border-color: transparent;
+  --el-button-active-bg-color: var(--button-warning-active);
+  --el-button-active-border-color: transparent;
+}
+
+.el-button.is-plain {
+  box-shadow: none;
+}
+
+.el-button--primary.is-plain {
+  --el-button-text-color: var(--accent-ink);
+  --el-button-bg-color: var(--accent-soft);
+  --el-button-border-color: color-mix(in srgb, var(--accent) 18%, transparent);
+  --el-button-hover-text-color: var(--accent-ink);
+  --el-button-hover-bg-color: var(--accent-soft-hover);
+  --el-button-hover-border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  --el-button-active-text-color: var(--accent-ink);
+  --el-button-active-bg-color: var(--accent-soft-hover);
+  --el-button-active-border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.el-button--danger.is-plain {
+  --el-button-text-color: var(--button-danger-soft-ink);
+  --el-button-bg-color: var(--button-danger-soft-bg);
+  --el-button-border-color: color-mix(in srgb, var(--danger) 18%, transparent);
+  --el-button-hover-text-color: var(--button-danger-soft-ink);
+  --el-button-hover-bg-color: color-mix(in srgb, var(--danger) 16%, var(--surface));
+  --el-button-hover-border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  --el-button-active-text-color: var(--button-danger-soft-ink);
+  --el-button-active-bg-color: color-mix(in srgb, var(--danger) 20%, var(--surface));
+  --el-button-active-border-color: color-mix(in srgb, var(--danger) 34%, transparent);
+}
+
+.el-button--success.is-plain {
+  --el-button-text-color: var(--button-success-soft-ink);
+  --el-button-bg-color: var(--button-success-soft-bg);
+  --el-button-border-color: color-mix(in srgb, var(--success) 18%, transparent);
+  --el-button-hover-text-color: var(--button-success-soft-ink);
+  --el-button-hover-bg-color: color-mix(in srgb, var(--success) 16%, var(--surface));
+  --el-button-hover-border-color: color-mix(in srgb, var(--success) 30%, transparent);
+  --el-button-active-text-color: var(--button-success-soft-ink);
+  --el-button-active-bg-color: color-mix(in srgb, var(--success) 20%, var(--surface));
+  --el-button-active-border-color: color-mix(in srgb, var(--success) 34%, transparent);
+}
+
+.el-button--warning.is-plain {
+  --el-button-text-color: var(--button-warning-soft-ink);
+  --el-button-bg-color: var(--button-warning-soft-bg);
+  --el-button-border-color: color-mix(in srgb, var(--warning) 20%, transparent);
+  --el-button-hover-text-color: var(--button-warning-soft-ink);
+  --el-button-hover-bg-color: color-mix(in srgb, var(--warning) 16%, var(--surface));
+  --el-button-hover-border-color: color-mix(in srgb, var(--warning) 32%, transparent);
+  --el-button-active-text-color: var(--button-warning-soft-ink);
+  --el-button-active-bg-color: color-mix(in srgb, var(--warning) 20%, var(--surface));
+  --el-button-active-border-color: color-mix(in srgb, var(--warning) 34%, transparent);
+}
+
+.el-button--info.is-plain {
+  --el-button-text-color: var(--button-info-soft-ink);
+  --el-button-bg-color: var(--button-info-soft-bg);
+  --el-button-border-color: color-mix(in srgb, var(--info) 18%, transparent);
+  --el-button-hover-text-color: var(--button-info-soft-ink);
+  --el-button-hover-bg-color: color-mix(in srgb, var(--info) 16%, var(--surface));
+  --el-button-hover-border-color: color-mix(in srgb, var(--info) 30%, transparent);
+  --el-button-active-text-color: var(--button-info-soft-ink);
+  --el-button-active-bg-color: color-mix(in srgb, var(--info) 20%, var(--surface));
+  --el-button-active-border-color: color-mix(in srgb, var(--info) 34%, transparent);
+}
+
+.el-button.is-text,
+.el-button.is-link {
+  min-height: 30px;
+  padding: 0 7px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.el-button.is-text {
+  --el-button-text-color: var(--ink-secondary);
+  --el-button-hover-text-color: var(--ink);
+  --el-button-hover-bg-color: var(--button-ghost-hover);
+  --el-button-hover-border-color: transparent;
+  --el-button-active-text-color: var(--ink);
+  --el-button-active-bg-color: var(--button-ghost-hover);
+}
+
+.el-button.is-link {
+  --el-button-text-color: var(--accent-ink);
+  --el-button-hover-text-color: var(--accent-ink);
+  --el-button-hover-bg-color: transparent;
+  --el-button-hover-border-color: transparent;
+}
+
+.el-button--small:not(.is-link):not(.is-text) {
+  min-height: var(--control-h-sm);
+  padding: 0 10px;
+  border-radius: var(--control-radius);
+  font-size: var(--text-xs);
+  gap: 5px;
+}
+
+.el-button--small .app-icon {
+  font-size: 11px;
+}
+
+.el-button--large:not(.is-link):not(.is-text) {
+  min-height: var(--control-h-lg);
+  padding: 0 18px;
+  border-radius: var(--control-radius);
+  font-size: var(--text-base);
+}
+
+/* Element Plus renders a spinner SVG while :loading is true; bridge it to FontAwesome too. */
+.el-button .el-icon.is-loading svg {
+  display: none;
+}
+
+.el-button .el-icon.is-loading::before {
+  content: "\f110";
+  display: inline-block;
+  font-family: "Font Awesome 7 Pro";
+  font-weight: 900;
+  font-size: 12px;
+  line-height: 1;
+  animation: fa-spin 1s linear infinite;
+}
+
+.el-button.is-disabled,
+.el-button.is-disabled:hover {
+  transform: none;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.el-button.is-circle {
+  width: var(--control-h);
+  padding: 0;
+  border-radius: 50%;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Inputs, selects, textareas                                                 */
+/* -------------------------------------------------------------------------- */
+
+.el-input {
+  --el-input-bg-color: var(--input-bg);
+  --el-input-border-color: var(--input-border);
+  --el-input-border-radius: var(--control-radius);
+  --el-input-text-color: var(--ink);
+  --el-input-placeholder-color: var(--input-placeholder);
+  --el-input-hover-border-color: var(--input-border-hover);
+  --el-input-focus-border-color: var(--accent);
+  --el-input-height: var(--control-h);
+  --el-input-icon-color: var(--ink-tertiary);
+  --el-input-clear-hover-color: var(--ink-secondary);
+  font-size: var(--text-sm);
+}
+
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  border-radius: var(--control-radius);
+  background-color: var(--input-bg);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  box-shadow: 0 0 0 1px var(--input-border) inset;
+  transition: box-shadow var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
+}
+
+.el-input__wrapper {
+  min-height: var(--control-h);
+  padding: 1px 11px;
+}
+
+.el-input__wrapper:hover,
+.el-select__wrapper:hover,
+.el-textarea__inner:hover {
+  box-shadow: 0 0 0 1px var(--input-border-hover) inset;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused,
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1.5px var(--accent) inset, 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.el-input__inner {
+  height: calc(var(--control-h) - 4px);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
+.el-input__inner::placeholder,
+.el-textarea__inner::placeholder {
+  color: var(--input-placeholder);
+  opacity: 1;
+}
+
+.el-input__prefix,
+.el-input__suffix {
+  color: var(--ink-tertiary);
+}
+
+.el-input__prefix {
+  margin-right: 2px;
+}
+
+.el-input__prefix .app-icon {
+  font-size: 13px;
+}
+
+.el-input--large .el-input__wrapper {
+  min-height: var(--control-h-lg);
+  padding-left: 13px;
+  padding-right: 13px;
+}
+
+.el-input--large .el-input__inner {
+  height: 40px;
+  font-size: var(--text-base);
+}
+
+.el-input--small .el-input__wrapper {
+  min-height: var(--control-h-sm);
+}
+
+.el-input--small .el-input__inner {
+  height: 28px;
+}
+
+.el-textarea__inner {
+  padding: 9px 11px;
+  line-height: 1.65;
+  resize: vertical;
+}
+
+.el-textarea .el-input__count {
+  background: transparent;
+  color: var(--ink-tertiary);
+  font-size: 12px;
+}
+
+.el-input.is-disabled .el-input__wrapper,
+.el-select__wrapper.is-disabled {
+  background: var(--button-disabled-bg);
+  box-shadow: 0 0 0 1px var(--line) inset;
+  color: var(--button-disabled-ink);
+}
+
+.el-select {
+  --el-select-input-focus-border-color: var(--accent);
+  width: 100%;
+}
+
+.el-select__wrapper {
+  min-height: var(--control-h);
+  padding: 2px 11px;
+  gap: 6px;
+}
+
+.el-select__placeholder {
+  color: var(--input-placeholder);
+  font-size: var(--text-sm);
+}
+
+.el-select__placeholder.is-transparent {
+  color: var(--input-placeholder);
+}
+
+.el-select__selected-item {
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.el-select__selection {
+  gap: 4px;
+}
+
+.el-select__tags .el-tag {
+  border: 0;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: var(--weight-medium);
+}
+
+.el-select__caret {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--ink-tertiary);
+  font-size: 11px;
+  transition: transform var(--duration) var(--ease-out);
+}
+
+.el-select__caret svg {
+  display: none;
+}
+
+.el-select__caret::before {
+  content: "\f078";
+  font-family: "Font Awesome 7 Pro";
+  font-weight: 900;
+  font-style: normal;
+  line-height: 1;
+  font-size: 10px;
+}
+
+.el-select__caret.is-reverse {
+  transform: rotate(180deg);
+}
+
+.el-select__clear {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--ink-tertiary);
+}
+
+.el-select__clear svg {
+  display: none;
+}
+
+.el-select__clear::before {
+  content: "\f057";
+  font-family: "Font Awesome 7 Pro";
+  font-weight: 900;
+  font-size: 12px;
+}
+
+.el-input__clear,
+.el-input__password {
+  display: inline-grid;
+  place-items: center;
+  color: var(--ink-tertiary);
+}
+
+.el-input__clear svg,
+.el-input__password svg {
+  display: none;
+}
+
+.el-input__clear::before {
+  content: "\f057";
+  font-family: "Font Awesome 7 Pro";
+  font-weight: 900;
+  font-size: 12px;
+}
+
+.el-input__password::before {
+  content: "\f06e";
+  font-family: "Font Awesome 7 Pro";
+  font-weight: 900;
+  font-size: 12px;
+}
+
+.el-input__password.is-active::before {
+  content: "\f070";
+}
+
+/* Dropdowns and poppers */
+.el-popper.is-light,
+.el-select__popper.el-popper,
+.el-popper.is-light.el-popper {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  color: var(--ink);
+}
+
+.el-popper.is-light .el-popper__arrow::before {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.el-select-dropdown__list {
+  padding: 6px;
+}
+
+.el-select-dropdown__item {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 34px;
+}
+
+.el-select-dropdown__item.is-hovering,
+.el-select-dropdown__item:hover {
+  background: var(--surface-secondary);
+}
+
+.el-select-dropdown__item.is-selected {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: var(--weight-semibold);
+}
+
+.el-select-dropdown__empty {
+  padding: 14px;
+  color: var(--ink-tertiary);
+  font-size: var(--text-sm);
+}
+
+.el-popper.is-dark {
+  border: 0;
+  background: var(--surface-inverse);
+  color: var(--ink-on-inverse);
+  font-size: var(--text-xs);
+  border-radius: 8px;
+  padding: 6px 9px;
+}
+
+/* Forms */
+.el-form-item {
+  margin-bottom: 16px;
+}
+
+.el-form-item__label {
+  padding: 0;
+  margin-bottom: 6px;
+  color: var(--ink-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: 1.45;
+}
+
+.el-form-item.is-required:not(.is-no-asterisk) > .el-form-item__label::before {
+  margin-right: 3px;
+  color: var(--danger);
+}
+
+.el-form-item__error {
+  padding-top: 4px;
+  color: var(--danger-ink);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+.el-form-item__content {
+  line-height: 1.45;
+}
+
+.el-input-number {
+  width: 100%;
+}
+
+.el-input-number .el-input__inner {
+  text-align: left;
+}
+
+/* Checkbox / radio */
+.el-checkbox {
+  --el-checkbox-checked-bg-color: var(--accent);
+  --el-checkbox-checked-input-border-color: var(--accent);
+  --el-checkbox-checked-text-color: var(--accent-ink);
+  --el-checkbox-input-border-color-hover: var(--accent);
+  --el-checkbox-bg-color: var(--surface);
+  --el-checkbox-input-border: 1px solid var(--control-border);
+  --el-checkbox-text-color: var(--ink-secondary);
+  --el-checkbox-font-weight: var(--weight-medium);
+}
+
+.el-checkbox__inner {
+  border-radius: 5px;
+}
+
+.el-table .el-checkbox {
+  height: auto;
+}
+
+/* Tags */
+.el-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--surface-tertiary);
+  color: var(--ink-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: 22px;
+}
+
+.el-tag--success {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+
+.el-tag--warning {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+}
+
+.el-tag--danger {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.el-tag--info {
+  background: var(--surface-tertiary);
+  color: var(--ink-secondary);
+}
+
+.el-tag--primary {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.el-tag.is-plain {
+  border-color: color-mix(in srgb, currentColor 16%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tables                                                                     */
+/* -------------------------------------------------------------------------- */
+
+.el-table {
+  --el-table-border-color: var(--line-subtle);
+  --el-table-border: 1px solid var(--line-subtle);
+  --el-table-text-color: var(--ink);
+  --el-table-header-text-color: var(--ink-secondary);
+  --el-table-row-hover-bg-color: color-mix(in srgb, var(--surface-secondary) 82%, transparent);
+  --el-table-current-row-bg-color: var(--accent-soft);
+  --el-table-header-bg-color: var(--surface-secondary);
+  --el-table-tr-bg-color: var(--surface);
+  --el-table-bg-color: var(--surface);
+  --el-table-expanded-cell-bg-color: var(--surface);
+  --el-table-fixed-box-shadow: none;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.el-table::before,
+.el-table__inner-wrapper::before {
+  display: none;
+}
+
+.el-table th.el-table__cell {
+  height: 42px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-secondary);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.025em;
+}
+
+.el-table td.el-table__cell {
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface);
+  vertical-align: middle;
+}
+
+.el-table .cell {
+  padding: 0 14px;
+  line-height: 1.5;
+}
+
+.el-table .el-table__body tr:last-child td.el-table__cell {
+  border-bottom: 0;
+}
+
+.el-table__body tr:hover > td.el-table__cell {
+  background: var(--el-table-row-hover-bg-color);
+}
+
+.el-table__body tr.is-selected > td.el-table__cell,
+.el-table__body tr.current-row > td.el-table__cell {
+  background: var(--accent-soft);
+}
+
+.el-table-column--selection .cell {
+  padding: 0 8px 0 14px;
+  text-overflow: clip;
+}
+
+.el-table .cell .app-icon {
+  vertical-align: -0.08em;
+}
+
+.el-table__empty-block {
+  min-height: 160px;
+}
+
+.el-table__empty-text {
+  width: 100%;
+  line-height: normal;
+  color: var(--ink-secondary);
+}
+
+.el-table .caret-wrapper {
+  width: 16px;
+  height: 20px;
+}
+
+.el-table .sort-caret {
+  border-width: 4px;
+}
+
+.el-table .sort-caret.ascending {
+  border-bottom-color: var(--line-strong);
+}
+
+.el-table .sort-caret.descending {
+  border-top-color: var(--line-strong);
+}
+
+.el-table .ascending .sort-caret.ascending {
+  border-bottom-color: var(--accent);
+}
+
+.el-table .descending .sort-caret.descending {
+  border-top-color: var(--accent);
+}
+
+.el-table__body-wrapper .el-scrollbar__bar {
+  z-index: 3;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Pagination                                                                 */
+/* -------------------------------------------------------------------------- */
+
+.el-pagination {
+  --el-pagination-font-size: var(--text-xs);
+  --el-pagination-bg-color: transparent;
+  --el-pagination-text-color: var(--ink-secondary);
+  --el-pagination-button-color: var(--ink-secondary);
+  --el-pagination-button-bg-color: transparent;
+  --el-pagination-button-disabled-color: var(--button-disabled-ink);
+  --el-pagination-button-disabled-bg-color: transparent;
+  --el-pagination-hover-color: var(--accent-ink);
+  --el-pagination-border-radius: 8px;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.el-pagination__total,
+.el-pagination__jump {
+  color: var(--ink-tertiary);
+  font-size: var(--text-xs);
+}
+
+.el-pagination button,
+.el-pagination .el-pager li {
+  min-width: 31px;
+  height: 31px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.el-pagination .el-pager li:hover,
+.el-pagination button:hover:not(:disabled) {
+  background: var(--surface-secondary);
+  color: var(--ink);
+}
+
+.el-pagination .el-pager li.is-active {
+  background: var(--accent);
+  color: var(--ink-on-accent);
+  font-weight: var(--weight-semibold);
+}
+
+.el-pagination .btn-prev .el-icon,
+.el-pagination .btn-next .el-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+
+.el-pagination .btn-prev .el-icon svg,
+.el-pagination .btn-next .el-icon svg {
+  display: none;
+}
+
+.el-pagination .btn-prev .el-icon::before {
+  content: "\f053";
+  font-family: "Font Awesome 7 Pro";
+  font-weight: 900;
+  font-size: 10px;
+}
+
+.el-pagination .btn-next .el-icon::before {
+  content: "\f054";
+  font-family: "Font Awesome 7 Pro";
+  font-weight: 900;
+  font-size: 10px;
+}
+
+.el-pagination__sizes {
+  margin: 0 4px;
+}
+
+.el-pagination__sizes .el-select {
+  width: 98px;
+}
+
+.el-pagination__sizes .el-select__wrapper {
+  min-height: 31px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--line) inset;
+  background: var(--surface);
+}
+
+.el-pagination__sizes .el-select__placeholder,
+.el-pagination__sizes .el-select__selected-item {
+  font-size: var(--text-xs);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Dialog, drawer and loading                                                 */
+/* -------------------------------------------------------------------------- */
+
+.el-overlay {
+  z-index: var(--z-overlay) !important;
+}
+
+.el-overlay-dialog {
+  overflow: auto;
+  padding: 18px 0;
+}
+
+.el-dialog {
+  --el-dialog-bg-color: var(--surface);
+  --el-dialog-padding-primary: 22px;
+  background: var(--surface);
+}
+
+.el-drawer {
+  --el-drawer-bg-color: var(--surface);
+}
+
+.el-drawer__close-btn {
+  display: none;
+}
+
+.el-loading-mask {
+  background-color: color-mix(in srgb, var(--surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(1px);
+  backdrop-filter: blur(1px);
+}
+
+.el-loading-spinner .path {
+  stroke: var(--accent);
+}
+
+.el-progress {
+  --el-progress-bg-color: var(--surface-tertiary);
+}
+
+.el-progress-bar__outer {
+  background: var(--surface-tertiary);
+}
+
+.el-progress-bar__inner {
+  background: var(--accent);
+}
+
+.el-progress.is-success .el-progress-bar__inner {
+  background: var(--success);
+}
+
+.el-progress__text {
+  color: var(--ink-secondary);
+  font-size: var(--text-xs) !important;
+}
+
+/* Toast-like messages are custom; keep Element's message usable as a fallback. */
+.el-message {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.el-message__icon svg {
+  display: none;
+}
+
+.el-message__icon::before {
+  font-family: "Font Awesome 7 Pro";
+  font-weight: 900;
+  font-size: 14px;
+}
+
+.el-message--success .el-message__icon::before {
+  content: "\f058";
+  color: var(--success);
+}
+
+.el-message--warning .el-message__icon::before {
+  content: "\f071";
+  color: var(--warning);
+}
+
+.el-message--error .el-message__icon::before {
+  content: "\f057";
+  color: var(--danger);
+}
+
+.el-message--info .el-message__icon::before {
+  content: "\f05a";
+  color: var(--info);
+}
+
+.el-message__closeBtn svg {
+  display: none;
+}
+
+.el-message__closeBtn::before {
+  content: "\f00d";
+  font-family: "Font Awesome 7 Pro";
+  font-weight: 900;
+  font-size: 11px;
+}
+
+@media (max-width: 768px) {
+  .el-overlay-dialog {
+    padding: 12px 0;
+  }
+
+  /* Touch targets: Apple HIG default 44pt for primary controls; compact row/pagination actions remain >=40px. */
+  .el-button:not(.is-link):not(.is-text) {
+    min-height: 44px;
+  }
+
+  .el-button--small:not(.is-link):not(.is-text) {
+    min-height: 40px;
+  }
+
+  .icon-button {
+    width: 40px;
+    height: 40px;
+  }
+
+  .el-input__wrapper,
+  .el-select__wrapper {
+    min-height: 42px;
+  }
+
+  .el-pagination button,
+  .el-pagination .el-pager li {
+    min-width: 38px;
+    height: 38px;
+  }
+
+  .toast-item__close {
+    width: 36px;
+    height: 36px;
+  }
+
+  .el-checkbox {
+    min-height: 40px;
+    align-items: center;
+  }
+
+  .record-card .el-checkbox,
+  .mobile-select-bar .el-checkbox {
+    padding: 0 12px;
+    margin-right: -12px;
+  }
+
+  .el-pagination__total {
+    width: 100%;
+    margin-bottom: 2px;
+  }
+
+  .el-table .cell {
+    padding: 0 10px;
+  }
+
+  .el-table th.el-table__cell {
+    font-size: 12px;
+  }
+}
+
+/* Shared filter width guard: element.css loads after components.css, so keep filter triggers from stretching. */
+.record-filters .el-select.filter-select {
+  width: 172px;
+  flex: 0 1 172px;
+  min-width: 0;
+}
+
+.record-filters .el-select.filter-select--wide {
+  width: 220px;
+  flex: 0 1 220px;
+}
+
+.record-filters .el-select.filter-select--action {
+  width: 238px;
+  flex: 0 1 238px;
+}
+
+@media (max-width: 768px) {
+  .record-filters .el-select.filter-select,
+  .record-filters .el-select.filter-select--wide,
+  .record-filters .el-select.filter-select--action {
+    flex: 1 1 140px;
+    width: auto;
+  }
+}
+
+/* Stronger borders and opaque surfaces for users who ask for more contrast / less transparency. */
+@media (prefers-contrast: more) and (prefers-color-scheme: light) {
+  :root {
+    --line: #8a948e;
+    --line-strong: #5f6a64;
+    --line-subtle: #b6beb8;
+    --control-border: #4f5a55;
+    --input-border: #4f5a55;
+    --ink-tertiary: #44504a;
+    --button-secondary-border: #4f5a55;
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --line: #6b7c73;
+    --line-strong: #8a9b92;
+    --line-subtle: #51625a;
+    --control-border: #84928a;
+    --input-border: #84928a;
+    --ink-tertiary: #b7c1bc;
+    --button-secondary-border: #84928a;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .app-sidebar,
+  .mobile-topbar,
+  .toast-item {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: var(--surface) !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .app-sidebar,
+  .mobile-topbar,
+  .toast-item {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: var(--surface) !important;
+  }
+}
