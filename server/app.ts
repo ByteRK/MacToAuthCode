@@ -15,9 +15,7 @@ import { AuthService } from './services/auth-service.js'
 import { DistributionService } from './services/distribution-service.js'
 import { InventoryService } from './services/inventory-service.js'
 import { ExcelService } from './services/excel-service.js'
-import { MigrationService } from './services/migration-service.js'
 import { PidService } from './services/pid-service.js'
-import { CiotImportService } from './services/ciot-import-service.js'
 import { AdbService } from './services/adb-service.js'
 import { TelnetService } from './services/telnet-service.js'
 import { ProductionCounterService } from './services/production-counter-service.js'
@@ -28,7 +26,7 @@ export async function buildApp(config:AppConfig,database=new Database(config.dat
   const app=Fastify({logger:config.debug===true,bodyLimit:50*1024*1024});await app.register(cookie);await app.register(formbody);await app.register(multipart,{limits:{fileSize:50*1024*1024}})
   // The legacy endpoint accepted uncommon content types and then fell back to query parameters.
   app.addContentTypeParser('*',{parseAs:'string'},(_request,body,done)=>done(null,body))
-  const repo=new AuthCodeRepository(database);const audit=new AuditService(database);const auditArchives=new AuditArchiveService(database,config.dataDir);const auth=new AuthService(config);const productionCounters=new ProductionCounterService(database,audit);const distribution=new DistributionService(repo,audit,productionCounters);const inventory=new InventoryService(repo,audit,config.operationPassword);const excel=new ExcelService(repo,audit,config.timeZone);const ciot=new CiotImportService(repo,audit,config.timeZone);const migration=new MigrationService(repo,audit);const pids=new PidService(database,audit);const adb=new AdbService(distribution,audit);const telnet=new TelnetService(distribution,audit);const deviceRequests=new WeakMap<FastifyRequest,Record<string,unknown>>()
+  const repo=new AuthCodeRepository(database);const audit=new AuditService(database);const auditArchives=new AuditArchiveService(database,config.dataDir);const auth=new AuthService(config);const productionCounters=new ProductionCounterService(database,audit);const distribution=new DistributionService(repo,audit,productionCounters);const inventory=new InventoryService(repo,audit,config.operationPassword);const excel=new ExcelService(repo,audit,config.timeZone);const pids=new PidService(database,audit);const adb=new AdbService(distribution,audit);const telnet=new TelnetService(distribution,audit);const deviceRequests=new WeakMap<FastifyRequest,Record<string,unknown>>()
   const runArchive=()=>{try{const result=auditArchives.archive();if(result.archived)console.log(`已自动归档 ${result.archived} 条审计日志。`)}catch(error){console.error('审计日志自动归档失败，主库数据未删除：',error)}}
   runArchive();const archiveTimer=setInterval(runArchive,24*60*60*1000);archiveTimer.unref()
   app.addHook('onClose',()=>{clearInterval(archiveTimer);database.close()})
@@ -69,11 +67,6 @@ export async function buildApp(config:AppConfig,database=new Database(config.dat
   app.get('/api/admin/logs',async(request,reply)=>{try{const q=request.query as Record<string,string>,limit=numberParam(q.limit,50,5,1000);return {success:true,data:{items:q.archive?auditArchives.list(q.archive,limit,q.action??'',q.search):audit.list(limit,q.action??'',q.search)}}}catch(error){return apiError(reply,error)}})
   app.post('/api/admin/import/preview',async(request,reply)=>{try{const {buffer,fields}=await uploaded(request);return {success:true,data:excel.preview(buffer,fields.sourceBatch??fields.source_batch??'',fields.defaultPid??fields.default_pid??'')}}catch(error){return apiError(reply,error)}})
   app.post('/api/admin/import',async(request,reply)=>{try{const {buffer,fields}=await uploaded(request);return {success:true,data:excel.import(buffer,fields.sourceBatch??fields.source_batch??'',fields.defaultPid??fields.default_pid??'')}}catch(error){return apiError(reply,error)}})
-  app.post('/api/admin/ciot-import/preview',async(request,reply)=>{try{const{buffer,fields}=await uploaded(request);return{success:true,data:ciot.preview(buffer,fields.pid??'',fields.sourceBatch??fields.source_batch??'')}}catch(error){return apiError(reply,error)}})
-  app.post('/api/admin/ciot-import',async(request,reply)=>{try{const{buffer,fields}=await uploaded(request);return{success:true,data:ciot.import(buffer,fields.pid??'',fields.sourceBatch??fields.source_batch??'')}}catch(error){return apiError(reply,error)}})
-  app.post('/api/admin/ciot-import/convert-preview',async(request,reply)=>{try{const{buffer,fields}=await uploaded(request);return{success:true,data:ciot.conversionPreview(buffer,fields.pid??'')}}catch(error){return apiError(reply,error)}})
-  app.post('/api/admin/ciot-import/convert',async(request,reply)=>{try{const{buffer,fields}=await uploaded(request);return sendWorkbook(reply,ciot.convert(buffer,fields.pid??''),'ciot-batch-import.xlsx')}catch(error){return apiError(reply,error)}})
-  app.post('/api/admin/migrate',async(request,reply)=>{try{const {buffer}=await uploaded(request);return {success:true,data:migration.migrate(buffer)}}catch(error){return apiError(reply,error)}})
   app.get('/api/admin/export/template',async(_,reply)=>sendWorkbook(reply,excel.template(),'auth-codes-template.xlsx'))
   app.get('/api/admin/export/assigned',async(_,reply)=>sendWorkbook(reply,excel.exportAssigned(),'assigned-auth-codes.xlsx'))
   app.get('/api/admin/export/logs',async(_,reply)=>sendWorkbook(reply,excel.exportLogs(),'audit-logs.xlsx'))
