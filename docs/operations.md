@@ -37,7 +37,7 @@ yarn package:standalone         # 输出 release/AuthCodePlatform/（脚本内�
 - 由源码运行（`yarn start`）时，默认 `publicDir` 为 `cwd/dist/public`、`dataDir` 为 `cwd/data`、配置为 `cwd/config.json`；**应从仓库根目录启动**，否则需显式 `--public-dir`/`--data-dir`。
 - 独立可执行文件（SEA）下，默认 `config.json`、`data/`、`public/` 均相对**可执行文件所在目录**，与服务工作目录无关，适合注册为系统服务。
 - **发行包携带部署指引**：`yarn package:standalone` 现在会把 `deploy/DEPLOYMENT.md` 复制到发行包**根目录**，与 `AuthCodePlatform(.exe)`、`public/`、`deploy/`、`config.example.json` 同级；tag workflow 在 `Build Standalone Package` 之后执行 `Verify Deployment Guide In Package`，`release/AuthCodePlatform/DEPLOYMENT.md` 缺失或小于 1,000 字节即构建失败，之后才归档 zip/tar.gz。`deploy/` 源目录保留服务模板（Windows 服务脚本、Linux systemd）与 `DEPLOYMENT.md`；最终用户（不装 Node.js）看根目录 `DEPLOYMENT.md` 即可完成启动、改密、验证、注册服务、备份升级回滚。
-- **本机打包与冒烟（2026-12-24 01:36）**：已在 Windows 本机执行 `yarn package:standalone` 成功：`release/AuthCodePlatform/` 含 `AuthCodePlatform.exe`、`public/`、`deploy/`、`config.example.json` 与包根 `DEPLOYMENT.md`（11,206 B）；单文件 exe 冒烟 `/healthz` 200、`/login` 200、管理员登录 200；带 Cookie 的 9 条旧管理端路径全 404、未登录 `GET /api/admin/allocations` 返回 401。打包过程重建 `dist/`（01:36:09/01:36:11，同源码）；E2E 第 4 轮报告基于 01:28 构建（同源码、2.1.0），结论不变。**Linux/macOS 尚未实机打包**，由 tag workflow 的三平台构建验证。
+- **本机打包与冒烟（2026-12-24 01:36）**：已在 Windows 本机执行 `yarn package:standalone` 成功：`release/AuthCodePlatform/` 含 `AuthCodePlatform.exe`、`public/`、`deploy/`、`config.example.json` 与包根 `DEPLOYMENT.md`（11,206 B）；单文件 exe 冒烟 `/healthz` 200、`/login` 200、管理员登录 200；带 Cookie 的 9 条旧管理端路径全 404、未登录 `GET /api/admin/allocations` 返回 401。打包过程重建 `dist/`（01:36:09/01:36:11，同源码）；E2E 第 4 轮报告基于 01:28 构建（同源码、2.1.0），结论不变。Linux 与 macOS x64 由 tag workflow 构建（见 §6.2）；macOS x64 包可在 Apple Silicon 上通过 Rosetta 2 运行。
 
 ## 2. 配置
 
@@ -190,13 +190,13 @@ yarn db:status --data-dir <dataDir>
 ### 6.2 自动构建与发布（`.github/workflows/build-on-tag.yml`）
 
 - 触发：推送**任意 tag**（`on.push.tags: ["*"]`）；`permissions: contents: write`。
-- 构建矩阵：`windows-2025`（windows-x64，zip）、`ubuntu-latest`（linux-x64，tar.gz）、`macos-latest`（macos-arm64，tar.gz）；Node 22 + Yarn 缓存；`yarn install --frozen-lockfile` → `yarn test`（19 文件 / 95 用例）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 必须存在且 ≥1,000 字节）→ 归档为 `AuthCodePlatform-<tag>-<artifact>.(zip|tar.gz)` → 上传 workflow artifact。
+- 构建矩阵：`windows-2025`（windows-x64，zip）、`ubuntu-latest`（linux-x64，tar.gz）、`macos-15-intel`（macos-x64，tar.gz）；Node 22 + Yarn 缓存；`yarn install --frozen-lockfile` → `yarn test`（CI 干净克隆无 `data/`：93 passed + 2 skipped；本地含 `data/`：19 文件 / 95 用例）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 必须存在且 ≥1,000 字节）→ 归档为 `AuthCodePlatform-<tag>-<artifact>.(zip|tar.gz)` → 上传 workflow artifact。**macOS 为何用 Intel runner**：GitHub 托管 `macos-latest`/arm64 runner 容量紧张，排队 15 分钟未启动会被取消（2026-12 实测连续 3 次）；因此选用支持到 2027-08 的 `macos-15-intel` 构建 macOS x64 包，Apple Silicon 通过 Rosetta 2 运行。不要改回 `macos-latest` 除非确认 arm64 容量恢复且需要原生包。
 - `release` job 下载全部 artifact，用 `gh release create` 或 `gh release upload --clobber` 创建/更新 Release 并附带资产。
 - 标签发布前提：`package.json` 版本已更新并提交、全量测试通过、仓库处于可构建状态；构建是 `yarn test`（不含 E2E）加独立打包。`v1.1.x` 及更早标签属于重构前历史序列。
 
 ### 6.3 本机独立打包
 
-`yarn package:standalone`（必须在目标 OS 执行）：先 `yarn build` → esbuild 将 `server/main.ts` 打成 CJS（`node:sqlite`/`node:sea` 外置）→ 生成 SEA blob → 复制当前 Node 可执行文件并注入 blob（`postject`）→ 输出 `release/AuthCodePlatform/`：`AuthCodePlatform(.exe)`、`public/`、`deploy/`、`config.example.json`，并**把 `deploy/DEPLOYMENT.md` 复制到包根目录**。发行包**不包含 `README.md`**，但**必须包含 `DEPLOYMENT.md`**（tag workflow 会校验；本地打包/发版前也要核对 `release/AuthCodePlatform/DEPLOYMENT.md` 存在且非空）。`release/`、`build/` 不入 Git。Windows 打包时可能出现签名相关警告，不影响未签名内部发行。**本机验证**：2026-12-24 01:36 Windows 打包成功并完成单文件 exe 冒烟（见 §1）；Linux/macOS 需由 tag workflow 三平台构建验证。
+`yarn package:standalone`（必须在目标 OS 执行）：先 `yarn build` → esbuild 将 `server/main.ts` 打成 CJS（`node:sqlite`/`node:sea` 外置）→ 生成 SEA blob → 复制当前 Node 可执行文件并注入 blob（`postject`）→ 输出 `release/AuthCodePlatform/`：`AuthCodePlatform(.exe)`、`public/`、`deploy/`、`config.example.json`，并**把 `deploy/DEPLOYMENT.md` 复制到包根目录**。发行包**不包含 `README.md`**，但**必须包含 `DEPLOYMENT.md`**（tag workflow 会校验；本地打包/发版前也要核对 `release/AuthCodePlatform/DEPLOYMENT.md` 存在且非空）。`release/`、`build/` 不入 Git。Windows 打包时可能出现签名相关警告，不影响未签名内部发行。**本机验证**：2026-12-24 01:36 Windows 打包成功并完成单文件 exe 冒烟（见 §1）；Linux 与 macOS x64 由 tag workflow 构建验证（macOS 用 `macos-15-intel`，产物 `macos-x64`，Apple Silicon 经 Rosetta 2 运行）。
 
 升级步骤：备份 `data/` 与配置 → 停止服务 → 替换可执行文件与 `public/`（保留数据目录与配置）→ 启动（自动迁移）→ 检查启动日志、`/healthz`、登录与数据 → 如需回退，停服后用迁移前备份 `yarn db:restore ... --force`。旧版数据兼容由 v2→v3 迁移承担；不要恢复已删除的旧 Python 项目文件（仅历史分支保留）。
 

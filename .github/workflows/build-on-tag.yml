@@ -22,9 +22,12 @@ jobs:
           - os: ubuntu-latest
             label: Linux
             artifact: linux-x64
-          - os: macos-latest
-            label: macOS
-            artifact: macos-arm64
+          # macOS arm64 hosted runners are capacity-constrained and queued jobs can be cancelled
+          # after 15 minutes without starting. Build the supported Intel runner instead; Apple
+          # Silicon runs this x64 binary through Rosetta 2. macos-15-intel is supported until 2027-08.
+          - os: macos-15-intel
+            label: macOS x64
+            artifact: macos-x64
 
     steps:
       - name: Checkout

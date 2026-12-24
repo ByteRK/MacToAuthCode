@@ -14,12 +14,12 @@ DEPLOYMENT.md          本部署指引
 config.example.json    配置示例（复制为 config.json 后按需修改）
 ```
 
-首次启动会在数据目录自动创建 `data/`（数据库、备份、归档、迁移日志）。发行包按操作系统/架构分别构建；请下载与目标机器匹配的版本（Windows x64 / Linux x64 / macOS arm64）。没有对应架构时需在目标系统按仓库文档重新打包。
+首次启动会在数据目录自动创建 `data/`（数据库、备份、归档、迁移日志）。发行包按操作系统/架构分别构建；请下载与目标机器匹配的版本（Windows x64 / Linux x64 / macOS x64）。macOS x64 包可在 Apple Silicon 上通过 Rosetta 2 运行；没有对应平台/架构时需在目标系统按仓库文档重新打包。
 
 ## 2. 运行要求
 
-- 操作系统：Windows 10/11 或 Windows Server、主流 Linux 发行版、macOS（Apple Silicon）；具体以发行包构建平台为准。
-- 架构：与发行包标注一致（x64 / arm64）。
+- 操作系统：Windows 10/11 或 Windows Server、主流 Linux 发行版、macOS（Intel x64；Apple Silicon 使用 Rosetta 2）；具体以发行包构建平台为准。
+- 架构：与发行包标注一致（Windows x64 / Linux x64 / macOS x64）。
 - 网络：管理后台与设备接口共用同一个 HTTP 端口（默认 `8080`），默认监听 `0.0.0.0`；请放行实际使用的端口。
 - 数据目录：程序所在目录必须可写（默认 `./data`），或通过配置指定其他可写目录。
 - 可选组件：使用 ADB 写入需要宿主机安装 Android SDK Platform Tools 且 `adb` 在服务进程 `PATH` 中；使用 Telnet 写入需要目标设备网络可达。不使用的功能无需准备。

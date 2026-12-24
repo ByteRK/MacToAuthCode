@@ -51,7 +51,7 @@ yarn build                 # typecheck + build:web + build:server
 yarn package:standalone    # → release/AuthCodePlatform/（当前系统构建）
 ```
 
-- 独立发行包包含可执行文件、`public/`、部署示例（`deploy/`）、`config.example.json` 与包根 `DEPLOYMENT.md`；不包含 `README.md`；Windows/Linux/macOS 需分别在对应系统上构建。
+- 独立发行包包含可执行文件、`public/`、部署示例（`deploy/`）、`config.example.json` 与包根 `DEPLOYMENT.md`；不包含 `README.md`；Windows/Linux/macOS 需分别在对应系统上构建。tag workflow 的 macOS 构建使用 `macos-15-intel` 产 `macos-x64`（`macos-latest` arm64 runner 容量紧张，排队 15 分钟会取消；Apple Silicon 用 Rosetta 2 运行 x64 包），Windows x64 / Linux x64 / macOS x64 三资产；详见 `docs/operations.md §6.2`。
 - **发行包根目录携带 `DEPLOYMENT.md`**：源文件 `deploy/DEPLOYMENT.md`（面向最终用户：包内容、运行要求、CLI/config 启动、改默认密码、验证 `/healthz`、Windows 服务/Linux systemd、备份升级回滚、常见问题、安全清单）；`yarn package:standalone` 复制到 `release/AuthCodePlatform/DEPLOYMENT.md`（与可执行文件、`public/`、`deploy/`、`config.example.json` 同级）；tag workflow 在 `Build Standalone Package` 后执行 `Verify Deployment Guide In Package`，缺文件或 `<1000` 字节即失败，之后才归档 zip/tar.gz。`deploy/` 源目录同时保留服务模板与 `DEPLOYMENT.md`。
 - 服务示例：`deploy/windows/install-service.ps1`、`deploy/linux/auth-code-platform.service` + `auth-code-platform.env.example`；修改启动参数/环境变量时两份示例与 `config.example.json`、`docs/operations.md`、本文件同步。
 - 改发行包内容、启动方式、服务安装、备份/升级/回滚步骤时同步 `deploy/DEPLOYMENT.md` 与 `docs/operations.md`；不要把 `DEPLOYMENT.md` 漏出包外或绕过 workflow 校验。**2026-12-24 01:36 已在 Windows 本机 `yarn package:standalone` 成功**：`release/AuthCodePlatform/` 含 exe、`public/`、`deploy/`、`config.example.json`、包根 `DEPLOYMENT.md`（11,206 B）；单文件 exe 冒烟 `/healthz` 200、`/login` 200、管理员登录 200；带 Cookie 旧路径全 404、未登录旧路径 401。**Linux/macOS 尚未实机打包**，由 tag CI 三平台验证；打包重建 `dist/` 为 01:36（同源码），E2E 报告基于 01:28 构建，结论不变。
