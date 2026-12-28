@@ -23,11 +23,13 @@ import { ImportBatchService } from './services/import-batch-service.js'
 import { RecordService } from './services/record-service.js'
 import { ExportService } from './services/export-service.js'
 import { registerRecordRoutes } from './routes/record-routes.js'
+import { DEFAULT_IMPORT_ENVIRONMENT } from '../shared/import-environment.js'
 
 const numberParam=(value:unknown,fallback:number,min=1,max=100)=>Math.min(Math.max(Number(value)||fallback,min),max)
 
 export async function buildApp(config:AppConfig,database=new Database(config.databasePath)) {
   const app=Fastify({logger:config.debug===true,bodyLimit:50*1024*1024});await app.register(cookie);await app.register(formbody);await app.register(multipart,{limits:{fileSize:50*1024*1024}})
+  const importEnvironmentEnabled=config.importEnvironmentEnabled===true
   // The legacy endpoint accepted uncommon content types and then fell back to query parameters.
   app.addContentTypeParser('*',{parseAs:'string'},(_request,body,done)=>done(null,body))
   const repo=new AuthCodeRepository(database);const audit=new AuditService(database);const auditArchives=new AuditArchiveService(database,config.dataDir);const auth=new AuthService(config);const productionCounters=new ProductionCounterService(database,audit);const distribution=new DistributionService(repo,audit,productionCounters);const inventory=new InventoryService(repo,audit,config.operationPassword);const excel=new ExcelService(repo,audit,config.timeZone);const pids=new PidService(database,audit);const adb=new AdbService(distribution,audit);const telnet=new TelnetService(distribution,audit);const deviceRequests=new WeakMap<FastifyRequest,Record<string,unknown>>()
@@ -40,10 +42,10 @@ export async function buildApp(config:AppConfig,database=new Database(config.dat
   app.post('/api/device/authorize',async(request,reply)=>{const data=await devicePayload(request);deviceRequests.set(request,data);const mac=String(data.mac??'').trim();const pid=String(data.pid??'').trim();if(!mac)return reply.code(400).send({success:false,message:'请求体缺少 mac 字段'});if(!pid)return reply.code(400).send({success:false,message:'请求体缺少 pid 字段'});try{const result=distribution.distribute(mac,pid,request.ip);return reply.code(result.status).send(result.body)}catch(error){return reply.code(400).send({success:false,message:(error as Error).message})}})
   app.get('/healthz',async()=>({success:true,message:'ok'}))
 
-  app.post('/api/admin/login',async(request,reply)=>{const body=request.body as Record<string,string>;if(!auth.verifyCredentials(body?.username??'',body?.password??''))return reply.code(401).send({success:false,message:'用户名或密码错误'});reply.setCookie('auth_session',auth.issue(),{httpOnly:true,sameSite:'strict',path:'/'});return {success:true,data:{username:body.username}}})
+  app.post('/api/admin/login',async(request,reply)=>{const body=request.body as Record<string,string>;if(!auth.verifyCredentials(body?.username??'',body?.password??''))return reply.code(401).send({success:false,message:'用户名或密码错误'});reply.setCookie('auth_session',auth.issue(),{httpOnly:true,sameSite:'strict',path:'/'});return {success:true,data:{username:body.username,importEnvironmentEnabled}}})
   app.post('/api/admin/logout',async(_,reply)=>{reply.clearCookie('auth_session',{path:'/'});return {success:true}})
   app.addHook('preHandler',async(request,reply)=>{if(request.url.startsWith('/api/admin/')&&!request.url.startsWith('/api/admin/login')&&!auth.verify(request.cookies.auth_session))return reply.code(401).send({success:false,message:'未登录或登录已失效'})})
-  app.get('/api/admin/session',async()=>({success:true,data:{username:config.adminUser,permissions:['*']}}))
+  app.get('/api/admin/session',async()=>({success:true,data:{username:config.adminUser,permissions:['*'],importEnvironmentEnabled}}))
   // Admin pages render stored UTC timestamps with this single zone so pages, console logs and exports agree.
   app.get('/api/admin/time',async()=>({success:true,data:{timeZone:config.timeZone,offsetMinutes:timeZoneOffsetMinutes(config.timeZone),now:localTimestamp(new Date(),config.timeZone)}}))
   app.get('/api/admin/overview',async()=>({success:true,data:{summary:repo.summary(),activeProductionCounters:productionCounters.activeSummary()}}))
@@ -66,9 +68,9 @@ export async function buildApp(config:AppConfig,database=new Database(config.dat
   app.post('/api/admin/telnet/check',async(request,reply)=>{try{const body=request.body as{host?:string;port?:number;username?:string;password?:string};return{success:true,data:await telnet.check(body.host??'',Number(body.port??23),body.username??'',body.password??'')}}catch(error){return apiError(reply,error)}})
   app.post('/api/admin/telnet/reboot',async(request,reply)=>{try{const body=request.body as{host?:string;port?:number;username?:string;password?:string};return{success:true,data:await telnet.reboot(body.host??'',Number(body.port??23),body.username??'',body.password??'')}}catch(error){return apiError(reply,error)}})
   app.post('/api/admin/telnet/write',async(request,reply)=>{try{const body=request.body as{host?:string;port?:number;username?:string;password?:string;pid?:string;networkInterface?:string;targetPath?:string;template?:string};return{success:true,data:await telnet.write({host:body.host??'',port:Number(body.port??23),username:body.username??'',password:body.password??'',pid:body.pid??'',networkInterface:body.networkInterface??'',targetPath:body.targetPath??'',template:body.template??'',clientIp:request.ip})}}catch(error){return apiError(reply,error)}})
-  // Clean import endpoints: camelCase multipart fields only (sourceBatch/defaultPid/runKey/batchKey/fileName).
-  app.post('/api/admin/imports/preview',async(request,reply)=>{try{const {buffer,fields}=await uploaded(request);return {success:true,data:excel.preview(buffer,fields.sourceBatch??'',fields.defaultPid??'')}}catch(error){return apiError(reply,error)}})
-  app.post('/api/admin/imports',async(request,reply)=>{try{const {buffer,fields,filename}=await uploaded(request);const explicitFileName=String(fields.fileName??'').trim();const meta={fileName:explicitFileName||filename||'',actor:config.adminUser,clientIp:request.ip,runKey:fields.runKey??null,batchKey:fields.batchKey??null};return {success:true,data:excel.import(buffer,fields.sourceBatch??'',fields.defaultPid??'',meta)}}catch(error){return apiError(reply,error)}})
+  // Clean import endpoints: camelCase multipart fields only (sourceBatch/defaultPid/environment/runKey/batchKey/fileName).
+  app.post('/api/admin/imports/preview',async(request,reply)=>{try{const {buffer,fields}=await uploaded(request);const environment=importEnvironmentEnabled?fields.environment??'':DEFAULT_IMPORT_ENVIRONMENT;return {success:true,data:excel.preview(buffer,fields.sourceBatch??'',fields.defaultPid??'',environment)}}catch(error){return apiError(reply,error)}})
+  app.post('/api/admin/imports',async(request,reply)=>{try{const {buffer,fields,filename}=await uploaded(request);const explicitFileName=String(fields.fileName??'').trim();const meta={fileName:explicitFileName||filename||'',actor:config.adminUser,clientIp:request.ip,runKey:fields.runKey??null,batchKey:fields.batchKey??null,environment:importEnvironmentEnabled?fields.environment??'':DEFAULT_IMPORT_ENVIRONMENT};return {success:true,data:excel.import(buffer,fields.sourceBatch??'',fields.defaultPid??'',meta)}}catch(error){return apiError(reply,error)}})
   app.get('/api/admin/imports/template',async(_,reply)=>sendWorkbook(reply,excel.template(),'auth-codes-template.xlsx'))
   // Page-facing record/export routes live in record-routes; registered after the preHandler above so they share its auth.
   registerRecordRoutes(app,{importBatches,records,exports:recordExports,auditArchives,exportPidRemarks:()=>pids.exportRemarks()})

@@ -6,6 +6,7 @@ import type {
   ImportResult,
   PageResult,
 } from '../../shared/contracts'
+import type { ImportEnvironment } from '../../shared/import-environment'
 import { api } from './client'
 import { withQuery } from './query'
 import type { ArchiveRowsQuery, BatchRowsQuery, BatchRun } from './types'
@@ -14,6 +15,7 @@ import { recordsApi } from './recordsApi'
 export interface ImportOptions {
   defaultPid: string
   sourceBatch: string
+  environment: ImportEnvironment
   runKey?: string
   batchKey?: string
 }
@@ -23,6 +25,7 @@ function buildImportForm(file: File, options: ImportOptions, includeRun = false)
   body.append('file', file)
   body.append('defaultPid', options.defaultPid)
   body.append('sourceBatch', options.sourceBatch)
+  body.append('environment', options.environment)
   if (includeRun && options.runKey) body.append('runKey', options.runKey)
   if (includeRun && options.batchKey) body.append('batchKey', options.batchKey)
   return body

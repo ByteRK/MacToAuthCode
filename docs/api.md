@@ -136,12 +136,13 @@ POST 的成功/失败响应也带同一组头；`/healthz` 与 `/api/admin/*` �
 
 | 方法与路径 | 请求 | 成功响应 / 说明 |
 |---|---|---|
-| `POST /api/admin/login` | JSON `{username,password}` | 成功：`{success:true,data:{username}}` 并 `Set-Cookie: auth_session=…`；失败 401 `{success:false,message:'用户名或密码错误'}` |
+| `POST /api/admin/login` | JSON `{username,password}` | 成功：`{success:true,data:{username,importEnvironmentEnabled}}` 并 `Set-Cookie: auth_session=…`；失败 401 `{success:false,message:'用户名或密码错误'}` |
 | `POST /api/admin/logout` | 无 body | 清除 `auth_session`（`Path=/`），`{success:true}` |
-| `GET /api/admin/session` | — | `{success:true,data:{username,permissions:['*']}}`；未登录 401 |
+| `GET /api/admin/session` | — | `{success:true,data:{username,permissions:['*'],importEnvironmentEnabled}}`；未登录 401 |
 | `GET /api/admin/time` | — | `{success:true,data:{timeZone,offsetMinutes,now}}`；`now` 是显示时区的当前时间文本，`offsetMinutes` 是该时刻相对 UTC 的偏移 |
 
 - 登录页在 `POST /api/admin/login` 成功后不返回权限列表；页面随后通过 `/api/admin/session` 取权限。`permissions:['*']` 目前仅用于前端路由/导航元数据（`meta.permission` 与 `navigation.ts`），服务端以登录会话为最终边界。
+- `importEnvironmentEnabled` 来自配置文件（默认 `false`）：前端据此决定批量导入是否显示环境选择；仅当为 `true` 时显示环境选择，为 `false` 时后端同时强制导入环境为正式环境。
 - 编辑、解除绑定、删除授权码时，**操作密码**放在对应请求 body 的 `password` 字段，由服务端与 `operationPassword` 比对；不能用登录密码代替。错误为 400 `{success:false,message:'授权码操作密码不正确'}`。
 
 ## 4. 记录、归档、批次与导出（当前接口）
@@ -229,11 +230,12 @@ POST 的成功/失败响应也带同一组头；`/healthz` 与 `/api/admin/*` �
 
 | 方法与路径 | 请求 | 成功 `data` |
 |---|---|---|
-| `POST /api/admin/imports/preview` | multipart：`file`、`sourceBatch?`（空→当前 `yyyyMMdd_HHmm`）、`defaultPid?`；**只读这两个文本字段** | `ImportPreview`：`totalRows,validCount,duplicateCount,sourceBatch,batchKey,existingBatch,duplicates[]`；`duplicates` 项 `{row,pid,did,duplicateWith:'available'\|'assigned'\|'file',duplicateLabel:'未分配'\|'已分配'\|'导入文件内'}` |
-| `POST /api/admin/imports` | multipart：`file`、`sourceBatch?`、`defaultPid?`、`runKey?`、`batchKey?`、`fileName?` | `ImportResult`：`ok:true,totalRows,inserted,skipped,sourceBatch,duplicates,batchId,batchKey,runId,runCount,durationMs,status` |
+| `POST /api/admin/imports/preview` | multipart：`file`、`sourceBatch?`（空→当前 `yyyyMMdd_HHmm`）、`defaultPid?`、`environment?`；**只读这三个文本字段** | `ImportPreview`：`totalRows,validCount,duplicateCount,sourceBatch,batchKey,environment,existingBatch,duplicates[]`；`duplicates` 项 `{row,pid,did,duplicateWith:'available'\|'assigned'\|'file',duplicateLabel:'未分配'\|'已分配'\|'导入文件内'}` |
+| `POST /api/admin/imports` | multipart：`file`、`sourceBatch?`、`defaultPid?`、`environment?`、`runKey?`、`batchKey?`、`fileName?` | `ImportResult`：`ok:true,totalRows,inserted,skipped,sourceBatch,duplicates,batchId,batchKey,runId,runCount,durationMs,status` |
 | `GET /api/admin/imports/template` | 无参数 | XLSX `auth-codes-template.xlsx`：仅 `pid/did/license` 三列，含示例行 `P1001/DID-DEMO-001/LICENSE-DEMO-001` |
 
-- **只接受 camelCase 字段**：`sourceBatch`、`defaultPid`、`runKey`、`batchKey`、`fileName`。旧 snake_case（`source_batch`、`default_pid`、`run_key`、`batch_key`、`file_name`）**静默忽略，不报 400**：例如只传 `default_pid` 时，无 `pid` 列的工作簿仍会以“缺列”失败；只传 `source_batch` 时批次名回退自动生成。
+- **只接受 camelCase 字段**：`sourceBatch`、`defaultPid`、`environment`、`runKey`、`batchKey`、`fileName`。旧 snake_case（`source_batch`、`default_pid`、`run_key`、`batch_key`、`file_name`）**静默忽略，不报 400**：例如只传 `default_pid` 时，无 `pid` 列的工作簿仍会以“缺列”失败；只传 `source_batch` 时批次名回退自动生成。
+- `environment`：缺省或空为 `prod`（正式环境，PID 不变）；`test`（测试环境）在所有最终 PID 后追加 `_test`，`dev`（开发环境）追加 `_dev`；也接受中文标签“正式环境/测试环境/开发环境”。后缀在解析阶段生效，`preview` 的重复判断、`import_batch_rows` 与 `auth_codes.pid`（含 `defaultPid`）都使用追加后的最终 PID；`preview` 响应回显解析后的 `environment`。未知值返回 400 `{success:false,message:'导入环境无效：仅支持 prod（正式环境）、test（测试环境）、dev（开发环境）'}`，`imports` 不会因此创建批次。最终 PID 仍需满足 `normalizePid`（非空且 ≤100 字符）。配置文件 `importEnvironmentEnabled` 默认为 `false`：此时 `preview`/`imports` 忽略请求中的 `environment` 并强制按 `prod` 处理（`preview` 回显 `prod`），批量导入页面也不显示环境选择；只有显式设为 `true` 才启用测试/开发环境选项。
 - `fileName`：显式值优先（trim 后为空视为未提供）；缺省或空白时回退 multipart 上传文件名。`runKey` 写入 run；`batchKey` 可隔离同名批次（缺省 `batch:<sourceBatch.trim()>`）；`preview` 只返回默认 `batchKey`，不读取 `runKey/batchKey`。
 - `preview` 只读，不创建批次/行/审计；`imports` 在单事务内写入（见 [data-and-records.md §5](data-and-records.md#5-导入与批次聚合)）。校验失败（缺列、空表、空 DID/License、坏文件等）→ 400 `{success:false,message,errors?:string[]}`；`imports` 失败时可能已记录 failed 批次/run/错误行与一条失败摘要（业务数据回滚分开），重试请换新 `runKey`。
 - 同 `sourceBatch` 默认合并批次；`runKey` 幂等（已存在则返回既有 run 结果；旧 run 为失败时返回 `ok:true,status:'failed'`，不写入新文件）。`ImportResult` 字段与 v2.0.x 相同，但**旧端点 `/api/admin/import*` 不再存在**。
@@ -325,14 +327,14 @@ ADB/Telnet 只接受 `pid` 是非空字符串；分配/复用仍走冻结设备�
 
 ```bash
 yarn typecheck
-yarn test                                   # 19 文件 / 95 用例；含 device-api / endpoint-contract / records-api(14) 等
+yarn test                                   # 19 文件 / 97 用例；含 device-api / endpoint-contract / records-api(14) 等
 node scripts/verify-frozen-endpoints.mjs    # 基线 tests/fixtures/frozen-endpoint-baseline.json；结果写 artifacts/
 yarn build
 ```
 
 - 新增管理接口：放进 `server/app.ts`（鉴权 hook 之后）或 `server/routes/record-routes.ts`；`shared/contracts.ts` 定义契约；页面通过 `web/api/` 适配；错误用 `HttpError`/`badRequest`/`notFound` 或让 UNIQUE 冲突走统一映射。
 - 参数校验返回 400、资源不存在 404、唯一冲突 409；不要泄露堆栈/内部路径；管理接口不要新增无鉴权路由。**不要恢复已移除的旧路径、旧别名或旧后端回退**；接口变更同步 `tests/records-api.test.ts`（含旧端点 404 断言）、前端适配层、本文件与 `.agents/`。
-- 新增接口后同步 `tests/records-api.test.ts` 与前端适配层/文档。当前测试基线：`records-api.test.ts` 14 项（含旧端点 404、鉴权、别名忽略、imports camelCase、新导出/归档/模板）。
+- 新增接口后同步 `tests/records-api.test.ts` 与前端适配层/文档。当前测试基线：`records-api.test.ts` 14 项（含旧端点 404、鉴权、别名忽略、imports camelCase、导入环境、新导出/归档/模板）。
 
 **快速自测（PowerShell / curl 均可）**：
 

@@ -5,6 +5,7 @@ import { ImportBatchService, computeRunStatus, resolveBatchKey, type ImportRowIn
 import { normalizePid } from '../domain/normalize.js'
 import { expandSheetRange } from '../domain/excel-sheet.js'
 import { batchStamp, systemTimeZone } from '../domain/time.js'
+import { applyImportEnvironmentToPid, DEFAULT_IMPORT_ENVIRONMENT, resolveImportEnvironment, type ImportEnvironment } from '../../shared/import-environment.js'
 import type { ImportBatchRun, ImportBatchSummary, ImportDuplicate, ImportPreview, ImportResult } from '../../shared/contracts.js'
 
 export type { ImportDuplicate, ImportPreview, ImportResult } from '../../shared/contracts.js'
@@ -24,6 +25,8 @@ export interface ImportMeta {
   runKey?: string | null
   /** Optional explicit batch key override; defaults to `batch:<sourceBatch.trim()>`. */
   batchKey?: string | null
+  /** Optional import environment: prod (default) keeps PID, test/dev append `_test`/`_dev`. */
+  environment?: ImportEnvironment | string | null
   metadata?: unknown
 }
 
@@ -36,12 +39,13 @@ export class ExcelService {
   }
 
   /** Read-only: never creates a batch, writes rows or emits audit logs. */
-  preview(buffer:Buffer,sourceBatch='',defaultPid=''):ImportPreview {
+  preview(buffer:Buffer,sourceBatch='',defaultPid='',environment:ImportEnvironment|string=DEFAULT_IMPORT_ENVIRONMENT):ImportPreview {
+    const resolvedEnvironment=resolveImportEnvironment(environment)
     const effectiveBatch=sourceBatch.trim()||this.currentBatch()
-    const {rows,batch}=this.parse(buffer,effectiveBatch,defaultPid)
+    const {rows,batch}=this.parse(buffer,effectiveBatch,defaultPid,resolvedEnvironment)
     const {valid,duplicates}=this.partition(rows)
     const batchKey=resolveBatchKey(batch)
-    return {totalRows:rows.length,validCount:valid.length,duplicateCount:duplicates.length,sourceBatch:batch,batchKey,existingBatch:this.batches.findByKey(batchKey),duplicates}
+    return {totalRows:rows.length,validCount:valid.length,duplicateCount:duplicates.length,sourceBatch:batch,batchKey,environment:resolvedEnvironment,existingBatch:this.batches.findByKey(batchKey),duplicates}
   }
 
   /**
@@ -54,6 +58,7 @@ export class ExcelService {
    */
   import(buffer:Buffer,sourceBatch='',defaultPid='',meta:ImportMeta={}):ImportResult {
     const startedMs=Date.now()
+    const environment=resolveImportEnvironment(meta.environment)
     const effectiveBatch=sourceBatch.trim()||this.currentBatch()
     const batchKey=resolveBatchKey(effectiveBatch,meta.batchKey)
     const fileName=String(meta.fileName??'').trim()
@@ -62,7 +67,7 @@ export class ExcelService {
     const runKey=String(meta.runKey??'').trim()||null
 
     let parsed:{rows:ImportRow[];batch:string}
-    try{parsed=this.parse(buffer,effectiveBatch,defaultPid)}
+    try{parsed=this.parse(buffer,effectiveBatch,defaultPid,environment)}
     catch(error){
       this.recordFailure(error,{sourceBatch:effectiveBatch,batchKey,fileName,actor,clientIp,runKey,startedMs,durationMs:Date.now()-startedMs,parsedRows:[]})
       throw error
@@ -154,7 +159,7 @@ export class ExcelService {
     }
   }
 
-  private parse(buffer:Buffer,sourceBatch:string,defaultPid:string){
+  private parse(buffer:Buffer,sourceBatch:string,defaultPid:string,environment:ImportEnvironment){
     const workbook=XLSX.read(buffer,{type:'buffer'});const sheet=workbook.Sheets[workbook.SheetNames[0]]
     if(!sheet){const error=new Error('Excel 中没有工作表') as ImportFailureError;error.totalRows=0;throw error}
     // 第三方工具生成的 xlsx 可能声明了偏小的 dimension，先按真实单元格校正范围，避免丢行。
@@ -170,7 +175,7 @@ export class ExcelService {
       const rowNumber=index+2
       try{
         const core=Object.fromEntries(requiredHeaders.map(name=>[name,name==='pid'&&!headerMap.has(name)?defaultPid.trim():String(raw[headerMap.get(name)!]??'').trim()])) as Record<typeof requiredHeaders[number],string>
-        const pid=normalizePid(core.pid);if(!core.did)throw new Error('did 不能为空');if(!core.license)throw new Error('license 不能为空')
+        const pid=normalizePid(applyImportEnvironmentToPid(core.pid,environment));if(!core.did)throw new Error('did 不能为空');if(!core.license)throw new Error('license 不能为空')
         const payload:Record<string,string>={}
         for(const [header,value] of Object.entries(raw)){if(requiredHeaders.includes(header.trim().toLowerCase() as typeof requiredHeaders[number]))continue;payload[header.trim()]=String(value??'').trim()}
         rows.push({row:rowNumber,pid,did:core.did,license:core.license,sourceBatch:batch,payload})

@@ -1,7 +1,17 @@
 import { fileURLToPath, URL } from 'node:url'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+
+// esbuild spills transform inputs over 1 MB into os.tmpdir(); on some Windows setups deleting
+// those files from the user Temp directory fails with "Access is denied". Keep Vite/esbuild's
+// temporary files inside the gitignored .tmp/ directory so yarn dev/build work without changing
+// the system-wide TEMP environment.
+const tempDir = fileURLToPath(new URL('./.tmp/vite', import.meta.url))
+mkdirSync(tempDir, { recursive: true })
+process.env.TEMP = tempDir
+process.env.TMP = tempDir
+if (process.platform !== 'win32') process.env.TMPDIR = tempDir
 
 const packageInfo=JSON.parse(readFileSync(fileURLToPath(new URL('./package.json',import.meta.url)),'utf8')) as {version:string}
 const buildTime=new Date().toISOString()

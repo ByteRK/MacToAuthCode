@@ -64,6 +64,7 @@ chmod +x ./AuthCodePlatform
   "host": "0.0.0.0",
   "port": 8080,
   "debug": false,
+  "importEnvironmentEnabled": false,
   "adminUser": "admin",
   "adminPassword": "替换为管理员登录强密码",
   "operationPassword": "替换为独立的授权码操作强密码",
@@ -80,6 +81,7 @@ chmod +x ./AuthCodePlatform
 - 常用环境变量（与命令行一一对应）：`AUTH_PLATFORM_HOST`、`AUTH_PLATFORM_PORT`、`AUTH_PLATFORM_ADMIN_USER`、`AUTH_PLATFORM_ADMIN_PASSWORD`、`AUTH_PLATFORM_OPERATION_PASSWORD`、`AUTH_PLATFORM_DATA_DIR`、`AUTH_PLATFORM_PUBLIC_DIR`、`AUTH_PLATFORM_TIMEZONE`、`AUTH_PLATFORM_DEBUG`、`AUTH_PLATFORM_NAME`。
 - 显示时区用 IANA 名称（如 `Asia/Shanghai`）；数据库/归档按 UTC 存储，页面、导出与批次名按该时区显示。不指定时跟随系统时区；填错时区名会拒绝启动。
 - 调试：默认只打印设备授权请求/响应；需要完整 HTTP 调试日志时设置 `--debug` 或 `"debug": true`。设备请求日志含授权码与载荷，请按敏感日志保护。
+- 批量导入的“导入环境”选择由配置文件的 `"importEnvironmentEnabled"` 控制：默认 `false`，不显示该选择，所有导入固定按正式环境处理（PID 不追加 `_test`/`_dev`）；设为 `true` 后才显示正式环境/测试环境/开发环境选项。修改后需重启服务。
 
 ## 4. 验证服务
 

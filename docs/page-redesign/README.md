@@ -16,6 +16,11 @@
 - **发行包部署指引**：新增 `deploy/DEPLOYMENT.md`；`yarn package:standalone` 将其复制到 `release/AuthCodePlatform/DEPLOYMENT.md`；tag workflow 在打包前执行 `Verify Deployment Guide In Package`（文件存在且 ≥1,000 字节，否则失败）。2026-12-24 01:36 已在 Windows 本机打包成功并冒烟：`release/AuthCodePlatform/` 含 exe、`public/`、`deploy/`、`config.example.json`、包根 `DEPLOYMENT.md`（11,206 B）；单文件 exe `/healthz` 200、`/login` 200、管理员登录 200；带 Cookie 旧路径全 404、未登录旧路径 401。Linux 与 **macOS x64** 由 tag workflow 构建（`macos-15-intel`；arm64 runner 容量紧张，Apple Silicon 经 Rosetta 2 运行）；打包重建 `dist/`（01:36，同源码），E2E 报告仍是 01:28 构建，不改变结论。
 - **真实数据**：`data/` 仍为 v3 且持续被业务使用（00:50 快照审计 33；后续最新观测 35），旧 297 授权码 / 91 已分配 / 2 legacy 批次 / 22 行保留；完整 E2E 改用只读基线源，不再直接用 live data。
 
+## 后续变更（2026-12-28）
+
+- 批量导入新增“导入环境”选择（正式环境默认 / 测试环境在最终 PID 后追加 `_test` / 开发环境追加 `_dev`）；`POST /api/admin/imports/preview` 与 `POST /api/admin/imports` 新增 `environment` 字段（缺省 `prod`，也接受中文标签）。预览去重、`import_batch_rows.pid` 与 `auth_codes.pid` 均使用追加后的最终 PID（默认 PID 同样适用），页面切换环境后自动重新检查。该选择是否显示由配置文件 `importEnvironmentEnabled`（默认 `false`）控制；默认关闭时页面隐藏选择并复位为正式环境，服务端同时强制按 `prod` 导入；显式设为 `true` 才启用测试/开发环境。
+- 当前文档：[../api.md](../api.md) §5、[../data-and-records.md](../data-and-records.md) §5.1–5.3、[../development.md](../development.md) 测试地图。`yarn test` = **19 文件 / 97 用例**（本地含 `data/`）；现有导入 E2E `--only=import` 13/13 通过，完整全量 E2E 仍为上方 2026-12-24 第 4 轮 79/79 的历史记录（本次功能变更未重跑全量）。
+
 ## 档案内容
 
 | 文件 | 内容 | 适合什么时候读 |

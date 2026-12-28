@@ -15,7 +15,7 @@
   - `yarn db:migrate`
   - `yarn db:restore <backup.db> --force`（先备份当前库、校验备份、原子替换、失败自动回滚；非空 WAL 无 `--force` 保护）
 - 迁移测试 `tests/db-migration.test.ts`（9 项）覆盖：事务失败回滚/重试、备份失败中止、checksum 篡改、fresh 链、无/错误 schema_meta、真实数据副本、CLI restore。任何迁移改动必须让整组通过。
-- 当前 Vitest 基线：**19 文件 / 95 用例**（`records-api` 14 项；2026-12-24 01:27 全通过）。
+- 当前 Vitest 基线：**19 文件 / 97 用例**（`records-api` 14 项、`excel-import` 6 项；2026-12-28 全通过）。
 
 ## 2. 当前真实 `data/` 状态（重要）
 
@@ -59,7 +59,9 @@
 
 - **只有冻结设备接口与 `/healthz` 保留兼容承诺**；管理端只有当前一套接口。清单/参数/响应见 [docs/api.md](../docs/api.md)；`server/app.ts` 与 `record-routes.ts` 中的当前路由均受同一登录 hook 保护。**已移除的 `/api/admin/*` 旧路径无路由**：已登录访问 → 404 `{success:false,message:'接口不存在'}`；未登录访问 → 仍先被全局 `/api/admin/*` preHandler 拦截返回 **401**（不是 404，也不会返回旧 payload）。
 - **v2.1.0 已移除**：9 条旧管理端路径（`/allocations`、`/logs`、`/log-archives`、`/pids/remarks/export`、`/import/preview`、`/import`、`/export/template|assigned|logs`）、`page_size`、单数 `action`、导入 snake_case 字段、前端旧后端 404 回退。不得以兼容名义加回；替代路径与新约定见 [docs/api.md](../docs/api.md) §1/§6.5。
-- 导入只走 `POST /api/admin/imports/preview` 与 `POST /api/admin/imports`，字段只认 camelCase：`sourceBatch/defaultPid/runKey/batchKey/fileName`（`fileName` 缺省/空白回退上传文件名；snake_case 静默忽略，不报 400）；`preview` 只读 `sourceBatch/defaultPid`，不读取 `batchKey/runKey`。
+- 导入只走 `POST /api/admin/imports/preview` 与 `POST /api/admin/imports`，字段只认 camelCase：`sourceBatch/defaultPid/environment/runKey/batchKey/fileName`（`fileName` 缺省/空白回退上传文件名；snake_case 静默忽略，不报 400）；`preview` 只读 `sourceBatch/defaultPid/environment`，不读取 `batchKey/runKey`。
+- 导入环境规则集中在 `shared/import-environment.ts`：`environment` 缺省/空为 `prod`（正式环境，PID 不变），`test` 追加 `_test`，`dev` 追加 `_dev`（也接受中文标签；非法值 400 且不建批次）。后缀在 `ExcelService.parse` 对文件 `pid` 与 `defaultPid` 统一生效并重新做 `normalizePid`（≤100 字符），所以 `preview` 去重、`import_batch_rows.pid` 与 `auth_codes.pid` 都必须使用最终 PID；`preview` 响应回显 `environment`。页面切换环境会使旧预览失效并自动重新检查。
+- 配置文件 `importEnvironmentEnabled`（默认 `false`）由 `login`/`session` 响应下发给页面；为 `false` 时 `server/app.ts` 在两个导入路由调用 `ExcelService` 前强制使用 `prod`（忽略请求中的 `environment`），页面隐藏环境选择并复位已记忆的测试/开发选择；只有显式设为 `true` 才启用 `test`/`dev`。修改该配置需重启服务生效。
 - `/api/admin/session` 返回 `permissions:['*']`；`record-schema` 为标准元数据来源。
 - 服务端失败响应信封为 `{success:false,message,errors?:string[]}`（`apiError`/`sendError`；`code`/`details` 是前端 `ApiError` 的内部字段，不在服务端 JSON 中），不要改变既有字段名；列表页分页响应使用 `{items,total,page,pageSize}` 约定。
 - 导出/静态文件/下载错误必须可读；`Content-Disposition` 文件名与测试一致。

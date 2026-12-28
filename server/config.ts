@@ -6,12 +6,14 @@ import { resolveTimeZone } from './domain/time.js'
 export interface AppConfig {
   appName: string; host: string; port: number; adminUser: string; adminPassword: string; operationPassword:string
   dataDir: string; databasePath: string; publicDir: string;debug?:boolean
+  /** Show the batch-import environment selector and allow PID suffixes; when false imports always use production. */
+  importEnvironmentEnabled?: boolean
   /** Single display time zone for admin pages, console logs and Excel exports; timestamps stay UTC in the database. */
   timeZone:string
 }
 
 interface FileConfig {
-  appName?:string;host?:string;port?:number|string;adminUser?:string;adminPassword?:string;operationPassword?:string;dataDir?:string;publicDir?:string;debug?:boolean|string;timezone?:string
+  appName?:string;host?:string;port?:number|string;adminUser?:string;adminPassword?:string;operationPassword?:string;dataDir?:string;publicDir?:string;debug?:boolean|string;importEnvironmentEnabled?:boolean|string;timezone?:string
 }
 
 export interface ConfigLoadOptions {
@@ -34,6 +36,7 @@ function readJsonConfig(path:string,required:boolean):FileConfig {
   for(const key of ['appName','host','adminUser','adminPassword','operationPassword','dataDir','publicDir','timezone'])if(config[key]!==undefined&&typeof config[key]!=='string')throw new Error(`配置项 ${key} 必须是字符串`)
   if(config.port!==undefined&&typeof config.port!=='number'&&typeof config.port!=='string')throw new Error('配置项 port 必须是数字')
   if(config.debug!==undefined&&typeof config.debug!=='boolean'&&typeof config.debug!=='string')throw new Error('配置项 debug 必须是布尔值')
+  if(config.importEnvironmentEnabled!==undefined&&typeof config.importEnvironmentEnabled!=='boolean'&&typeof config.importEnvironmentEnabled!=='string')throw new Error('配置项 importEnvironmentEnabled 必须是布尔值')
   return config as FileConfig
 }
 
@@ -59,6 +62,7 @@ export function loadConfig(options:ConfigLoadOptions={}):AppConfig {
     operationPassword:argument('operation-password',argv)??env.AUTH_PLATFORM_OPERATION_PASSWORD??file.operationPassword??'Operate+123',
     dataDir,databasePath:resolve(dataDir,'auth-platform.db'),publicDir,
     debug:parseBoolean(cliDebug??env.AUTH_PLATFORM_DEBUG??file.debug??false,'debug'),
+    importEnvironmentEnabled:parseBoolean(file.importEnvironmentEnabled??false,'importEnvironmentEnabled'),
     timeZone:resolveTimeZone(argument('timezone',argv)??env.AUTH_PLATFORM_TIMEZONE??file.timezone),
   }
   if(!Number.isInteger(config.port)||config.port<1||config.port>65535)throw new Error('端口必须在 1-65535 之间')

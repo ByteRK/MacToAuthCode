@@ -467,7 +467,8 @@
   min-width: 0;
 }
 
-.import-result__note {
+.import-result__note,
+.import-preview__note {
   display: flex;
   align-items: flex-start;
   gap: 6px;
@@ -476,7 +477,8 @@
   line-height: 1.55;
 }
 
-.import-result__note .app-icon {
+.import-result__note .app-icon,
+.import-preview__note .app-icon {
   margin-top: 2px;
   flex: 0 0 auto;
 }

@@ -13,7 +13,7 @@
 | [frontend.md](frontend.md) | 前端页面/组件/样式/Tokens/FA 图标/API 适配/URL 状态/可访问性/响应式等**开发约定与禁止项** | 改 `web/`、样式、组件、交互、图标或前端测试时 |
 | [backend-data.md](backend-data.md) | 数据库、v1–v3 迁移、备份/恢复、记录模型、导入批次聚合、日志 UNION、归档、导出、当前真实库状态与陷阱 | 改 `server/`、`shared/record-config.ts`、数据库/导入/日志/导出/迁移时 |
 | [configuration.md](configuration.md) | 配置优先级、CLI/环境变量/JSON、默认值、端口回退、时区、日志、数据目录、部署与独立打包、随包 `DEPLOYMENT.md` 与 workflow 校验 | 改启动参数、配置、部署、打包或排查端口/时区时 |
-| [development.md](development.md) | 安装/构建/测试（19/95）/E2E 第 4 轮与 `QA_LEGACY_DATA_DIR`/baseline 退役/几何回归/文档维护、最低验证集、Windows 细节 | 写代码之后、跑测试、QA/E2E 失败、改文档结构时 |
+| [development.md](development.md) | 安装/构建/测试（19/97）/E2E 第 4 轮与 `QA_LEGACY_DATA_DIR`/baseline 退役/几何回归/文档维护、最低验证集、Windows 细节 | 写代码之后、跑测试、QA/E2E 失败、改文档结构时 |
 | [pitfalls.md](pitfalls.md) | 高发回归点与排查清单（症状 → 根因/规则 → 证据/测试）；含旧接口/别名不得回归、imports camelCase、`DEPLOYMENT.md` 随包、E2E 基线源 | 任何修改前后快速自检；排查“以前修过”的问题 |
 | [git-release.md](git-release.md) | 分支、版本/标签与自动构建、提交前检查、忽略文件/产物边界、文档重组约定 | 提交、发版、打包、清理仓库、改文档/`.gitignore` 时 |
 

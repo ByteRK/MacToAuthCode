@@ -65,6 +65,7 @@ yarn package:standalone         # 输出 release/AuthCodePlatform/（脚本内�
 | `dataDir` | `--data-dir` | `AUTH_PLATFORM_DATA_DIR` | `runtimeDir/data`；启动时自动 `mkdir -p` |
 | `publicDir` | `--public-dir` | `AUTH_PLATFORM_PUBLIC_DIR` | SEA：`runtimeDir/public`；否则 `runtimeDir/dist/public`；不存在则不注册静态页 |
 | `debug` | `--debug` / `--debug=<bool>` | `AUTH_PLATFORM_DEBUG` | `false`；接受 `1/true/yes/on` 与 `0/false/no/off`（不区分大小写），其他值报错 |
+| `importEnvironmentEnabled` | — | — | `false`；**仅配置文件**（布尔值或 `1/true/yes/on`、`0/false/no/off` 字符串）。默认关闭：批量导入隐藏环境选择并强制按正式环境导入（PID 不追加后缀）；显式设为 `true` 才显示测试/开发环境选项；非法值拒绝启动 |
 | `timezone` | `--timezone` | `AUTH_PLATFORM_TIMEZONE` | 系统时区；IANA 名称（如 `Asia/Shanghai`）；空串=跟随系统；非法名称拒绝启动 |
 
 > **默认凭据只用于本地开发**：`adminUser` 默认 `admin`；登录密码与授权码操作密码在 `server/config.ts` 中都有内置默认值（见该文件 `loadConfig` 的 `adminPassword`/`operationPassword` 行）。生产部署必须通过环境变量、受限权限的配置文件或服务环境文件分别覆盖两者，且两者不相同；不要把默认值写进 README、日志或工单。登录密码只保护管理后台，操作密码用于编辑/解绑/删除授权码，二者均由服务端校验。
@@ -190,7 +191,7 @@ yarn db:status --data-dir <dataDir>
 ### 6.2 自动构建与发布（`.github/workflows/build-on-tag.yml`）
 
 - 触发：推送**任意 tag**（`on.push.tags: ["*"]`）；`permissions: contents: write`。
-- 构建矩阵：`windows-2025`（windows-x64，zip）、`ubuntu-latest`（linux-x64，tar.gz）、`macos-15-intel`（macos-x64，tar.gz）；Node 22 + Yarn 缓存；`yarn install --frozen-lockfile` → `yarn test`（CI 干净克隆无 `data/`：93 passed + 2 skipped；本地含 `data/`：19 文件 / 95 用例）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 必须存在且 ≥1,000 字节）→ 归档为 `AuthCodePlatform-<tag>-<artifact>.(zip|tar.gz)` → 上传 workflow artifact。**macOS 为何用 Intel runner**：GitHub 托管 `macos-latest`/arm64 runner 容量紧张，排队 15 分钟未启动会被取消（2026-12 实测连续 3 次）；因此选用支持到 2027-08 的 `macos-15-intel` 构建 macOS x64 包，Apple Silicon 通过 Rosetta 2 运行。不要改回 `macos-latest` 除非确认 arm64 容量恢复且需要原生包。
+- 构建矩阵：`windows-2025`（windows-x64，zip）、`ubuntu-latest`（linux-x64，tar.gz）、`macos-15-intel`（macos-x64，tar.gz）；Node 22 + Yarn 缓存；`yarn install --frozen-lockfile` → `yarn test`（CI 干净克隆无 `data/`：95 passed + 2 skipped；本地含 `data/`：19 文件 / 97 用例）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 必须存在且 ≥1,000 字节）→ 归档为 `AuthCodePlatform-<tag>-<artifact>.(zip|tar.gz)` → 上传 workflow artifact。**macOS 为何用 Intel runner**：GitHub 托管 `macos-latest`/arm64 runner 容量紧张，排队 15 分钟未启动会被取消（2026-12 实测连续 3 次）；因此选用支持到 2027-08 的 `macos-15-intel` 构建 macOS x64 包，Apple Silicon 通过 Rosetta 2 运行。不要改回 `macos-latest` 除非确认 arm64 容量恢复且需要原生包。
 - `release` job 下载全部 artifact，用 `gh release create` 或 `gh release upload --clobber` 创建/更新 Release 并附带资产。
 - 标签发布前提：`package.json` 版本已更新并提交、全量测试通过、仓库处于可构建状态；构建是 `yarn test`（不含 E2E）加独立打包。`v1.1.x` 及更早标签属于重构前历史序列。
 

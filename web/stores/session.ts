@@ -6,6 +6,7 @@ const state = reactive({
   loading: false,
   username: '',
   permissions: [] as string[],
+  importEnvironmentEnabled: false,
 })
 
 let pending: Promise<void> | null = null
@@ -19,6 +20,7 @@ async function ensure(force = false) {
     .then((data) => {
       state.username = data.username
       state.permissions = data.permissions ?? ['*']
+      state.importEnvironmentEnabled = data.importEnvironmentEnabled === true
       state.loaded = true
     })
     .finally(() => {
@@ -33,13 +35,15 @@ function clear() {
   state.loading = false
   state.username = ''
   state.permissions = []
+  state.importEnvironmentEnabled = false
   pending = null
 }
 
 async function login(username: string, password: string) {
-  await authApi.login(username, password)
-  state.username = username
+  const data = await authApi.login(username, password)
+  state.username = data.username || username
   state.permissions = ['*']
+  state.importEnvironmentEnabled = data.importEnvironmentEnabled === true
   state.loaded = true
 }
 

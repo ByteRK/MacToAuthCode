@@ -39,7 +39,7 @@ web/
   stores/session.ts        会话/权限元数据
   utils/                   time、mergeRecords、authRedirect
   router.ts/navigation.ts  路由与导航（标题/权限/图标键统一）
-tests/                     Vitest 19 文件 / 95 用例（单测/接口/迁移/聚合）+ tests/e2e 真实浏览器 E2E
+tests/                     Vitest 19 文件 / 97 用例（单测/接口/迁移/聚合）+ tests/e2e 真实浏览器 E2E
 scripts/                   冻结接口比对、表单对齐几何检查、文档链接检查
 deploy/                    Windows/Linux 服务模板 + DEPLOYMENT.md（最终用户部署指引，随发行包根目录）
 ```
@@ -65,11 +65,11 @@ deploy/                    Windows/Linux 服务模板 + DEPLOYMENT.md（最终�
 ## 关键流程速查
 
 1. **设备领取**：`app.ts` 冻结路由 → `devicePayload` 解析多编码 → `DistributionService.distribute` → 正常/复用/停止/不足 → 写 `audit_logs` → 兼容响应。
-2. **导入**：`/api/admin/imports/preview` 只校验不写 → 确认后 `/api/admin/imports` 在一个事务内写入授权码 + `import_batches`/`runs`/`rows` + 1 条摘要审计；同源批次合并；失败回滚并保留失败 run/结果。只认 camelCase 字段（`sourceBatch/defaultPid/runKey/batchKey/fileName`，`fileName` 缺省回退上传文件名）；旧 `/api/admin/import*` 已移除。
+2. **导入**：`/api/admin/imports/preview` 只校验不写 → 确认后 `/api/admin/imports` 在一个事务内写入授权码 + `import_batches`/`runs`/`rows` + 1 条摘要审计；同源批次合并；失败回滚并保留失败 run/结果。只认 camelCase 字段（`sourceBatch/defaultPid/environment/runKey/batchKey/fileName`，`fileName` 缺省回退上传文件名）；`environment` 缺省 `prod`，`test`/`dev` 在解析阶段给最终 PID 追加 `_test`/`_dev`（预览去重、批次行与库存一致）；旧 `/api/admin/import*` 已移除。
 3. **操作记录查询**：`RecordService.logs` = `audit_logs`（非 imported 审计）UNION 每批次一行摘要；筛选/排序/分页/总数在 SQL 完成；归档走只读归档库并聚合历史 imported。
 4. **归档**：`AuditArchiveService` 启动检查 + 24h 定时；按月复制到 `data/audit-archives/audit-YYYY-MM.db`，校验完整后删除主库旧日志。
 5. **迁移**：`Database` 打开时 `runMigrations`：检测版本 → 备份 → 事务应用 → 台账/日志；重复/失败/恢复见 [backend-data.md](backend-data.md)。
-6. **测试/E2E**：Vitest（19 文件 / 95 用例）覆盖纯规则/接口/迁移/聚合；`tests/e2e/` 真实 Chrome 验页面/键盘/主题/异常，必须设置 `QA_LEGACY_DATA_DIR` 指向只读旧基线源（baseline 套件已退役）；见 [development.md](development.md)。
+6. **测试/E2E**：Vitest（19 文件 / 97 用例）覆盖纯规则/接口/迁移/聚合；`tests/e2e/` 真实 Chrome 验页面/键盘/主题/异常，必须设置 `QA_LEGACY_DATA_DIR` 指向只读旧基线源（baseline 套件已退役）；见 [development.md](development.md)。
 
 ## 新增代码放哪里（默认约定）
 

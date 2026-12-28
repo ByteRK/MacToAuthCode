@@ -39,7 +39,7 @@
 | `shared/contracts.ts` | 业务与页面 API 的 TypeScript 契约（记录、导入批次、查询参数等） |
 | `shared/record-config.ts` | 列/筛选/表单/详情/导出/动作/渲染器键的**唯一来源**，见 [data-and-records.md](data-and-records.md) |
 | `web/` | Vue 3 管理后台：`views/`、`layouts/`、`components/`、`api/`、`composables/`、`stores/`、`router.ts`、`navigation.ts`、`styles/`、`utils/`、`assets/fontawesome/` |
-| `tests/`、`tests/e2e/` | Vitest 19 文件 / 95 用例；真实 Chrome E2E（见 [development.md](development.md)） |
+| `tests/`、`tests/e2e/` | Vitest 19 文件 / 97 用例；真实 Chrome E2E（见 [development.md](development.md)） |
 | `scripts/` | `verify-frozen-endpoints.mjs`（冻结基线比对）、`verify-form-alignment.mjs`（表单对齐几何回归）、`check-doc-links.mjs`（文档相对链接检查） |
 | `tools/build-standalone.mjs`、`deploy/` | Node SEA 独立打包（把 `deploy/DEPLOYMENT.md` 复制到发行包根目录）；Windows 服务、Linux systemd 模板与最终用户部署指引 `deploy/DEPLOYMENT.md` |
 | `data/`、`artifacts/`、`.qa/` | 运行数据（敏感、已忽略）；本地验收产物（已忽略、可重生成）；本地 QA 隔离环境（已忽略） |
@@ -84,8 +84,8 @@
 
 ### 4.3 批量导入（预览 → 确认 → 批次台账）
 
-- `POST /api/admin/imports/preview` 只读：解析首个工作表（`expandSheetRange` 修正偏小 dimension）、校验、按 `PID+DID` 分区，返回总数/可导入/重复/默认批次/`existingBatch`；**不写库**；只读 `sourceBatch`/`defaultPid` 两个 camelCase 字段。
-- `POST /api/admin/imports` 在单个事务里：`runKey` 幂等检查 → 重新分区（防止预览后库存变化）→ 创建或合并批次、写 run → 插入 `auth_codes` 与 `import_batch_rows` → 写**唯一一条** `audit_logs(action='imported', entity_type='import_batch')` 摘要 → 回填 `run.audit_log_id` → 提交；返回 `batchId/batchKey/runId/runCount/status/...`。字段只认 camelCase（`sourceBatch/defaultPid/runKey/batchKey/fileName`，`fileName` 缺省回退上传文件名）；旧 `/api/admin/import*` 已移除。
+- `POST /api/admin/imports/preview` 只读：解析首个工作表（`expandSheetRange` 修正偏小 dimension）、按 `environment` 给最终 PID 追加后缀、校验、按最终 `PID+DID` 分区，返回总数/可导入/重复/默认批次/`environment`/`existingBatch`；**不写库**；只读 `sourceBatch`/`defaultPid`/`environment` 三个 camelCase 字段。
+- `POST /api/admin/imports` 在单个事务里：`runKey` 幂等检查 → 重新分区（防止预览后库存变化）→ 创建或合并批次、写 run → 插入 `auth_codes` 与 `import_batch_rows`（PID 均为按 `environment` 追加后缀后的最终值）→ 写**唯一一条** `audit_logs(action='imported', entity_type='import_batch')` 摘要 → 回填 `run.audit_log_id` → 提交；返回 `batchId/batchKey/runId/runCount/status/...`。字段只认 camelCase（`sourceBatch/defaultPid/environment/runKey/batchKey/fileName`，`fileName` 缺省回退上传文件名）；`environment` 缺省 `prod`，`test`/`dev` 追加 `_test`/`_dev`；旧 `/api/admin/import*` 已移除。
 - 失败：事务回滚后**另起事务**记录 failed 批次/run、错误行与 1 条失败摘要，再抛出原错误；记录失败时的异常不掩盖原始错误。
 - 批次聚合、回填、行号与事务细节见 [data-and-records.md](data-and-records.md#5-导入与批次聚合)。
 

@@ -3,6 +3,7 @@
   "host": "0.0.0.0",
   "port": 8080,
   "debug": false,
+  "importEnvironmentEnabled": false,
   "adminUser": "admin",
   "adminPassword": "replace-with-a-strong-password",
   "operationPassword": "replace-with-an-independent-operation-password",

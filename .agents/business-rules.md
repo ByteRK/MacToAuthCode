@@ -38,7 +38,7 @@
 
 - **仍保留的当前路径**：auth（`login/logout/session`）、`time`、`overview`；`codes*`、`pids*`（仅备注导入留 `/api/admin/pids/remarks/import`）、`production-counters*`、`adb/*`、`telnet/*`；`record-schema`、`records/allocations`、`records/allocations/facets`、`records/logs`、`records/log-archives`、`records/logs/archive-import-rows`、`import-batches*`、`imports/preview`、`imports`、`imports/template`、`exports/allocations`、`exports/assigned`、`exports/pid-remarks`、`exports/logs`。完整字段见 [docs/api.md](../docs/api.md)。
 - **已移除（无路由、不返回旧 payload）**：`GET /api/admin/allocations`、`GET /api/admin/logs`、`GET /api/admin/log-archives`、`GET /api/admin/pids/remarks/export`、`POST /api/admin/import/preview`、`POST /api/admin/import`、`GET /api/admin/export/template`、`GET /api/admin/export/assigned`、`GET /api/admin/export/logs`。**已登录访问 → 404 `{success:false,message:'接口不存在'}`；未登录访问 → 仍先被 `/api/admin/*` 全局 preHandler 拦截返回 401**（不是 404）。替代：`records/allocations`、`records/logs`（聚合）、`records/log-archives`、`exports/pid-remarks`、`imports/preview`、`imports`、`imports/template`、`exports/assigned`、`exports/logs`。
-- **别名/字段约定（不是兼容）**：分页只读 `pageSize`（`page_size` 忽略 → 回默认 20）；日志/日志导出只读 `actions`（单数 `action` 忽略 → 视为未过滤）；导入只读 camelCase `sourceBatch/defaultPid/runKey/batchKey/fileName`，snake_case 静默忽略（不报 400），`fileName` 缺省/空白回退上传文件名。旧管理端没有原始日志读接口。
+- **别名/字段约定（不是兼容）**：分页只读 `pageSize`（`page_size` 忽略 → 回默认 20）；日志/日志导出只读 `actions`（单数 `action` 忽略 → 视为未过滤）；导入只读 camelCase `sourceBatch/defaultPid/environment/runKey/batchKey/fileName`，snake_case 静默忽略（不报 400），`fileName` 缺省/空白回退上传文件名。旧管理端没有原始日志读接口。
 
 ## 3. 库存、授权码与 PID
 
@@ -61,7 +61,7 @@
 ## 5. 批量导入与操作记录聚合
 
 - 模板固定 `pid`、`did`、`license` 三列；其他列进入自定义载荷；文件完全无 `pid` 列时才使用页面默认 PID。
-- 批次名可填；留空按显示时区 `yyyyMMdd_HHmm` 自动生成。导入固定走 `POST /api/admin/imports/preview`（只读）→ `POST /api/admin/imports`（camelCase 字段，`fileName` 缺省回退上传文件名）；流程固定“选文件 → 检查预览 → 明确确认导入”（无重复也要确认）；确认前不得写库。旧 `/api/admin/import/preview`、`/api/admin/import` 已移除。
+- 批次名可填；留空按显示时区 `yyyyMMdd_HHmm` 自动生成。导入固定走 `POST /api/admin/imports/preview`（只读）→ `POST /api/admin/imports`（camelCase 字段，`fileName` 缺省回退上传文件名）；流程固定“选文件 → 检查预览 → 明确确认导入”（无重复也要确认）；确认前不得写库。导入环境可选正式环境（默认，PID 不变）/测试环境（最终 PID 追加 `_test`）/开发环境（追加 `_dev`），检查后可切换且必须按新环境重新检查；后缀同时作用于文件 `pid` 与默认 PID，预览去重、批次行和库存均用最终 PID。配置文件 `importEnvironmentEnabled` 默认 `false`：不显示环境选择，且必须强制按正式环境导入；显式设为 `true` 才启用测试/开发环境。旧 `/api/admin/import/preview`、`/api/admin/import` 已移除。
 - 预检查重复并区分：文件内重复、现有未分配、现有已分配；错误行、空表、缺列、损坏/非 xlsx 等须给可读错误与明细，且 **0 写入**（非 `.xlsx` 前端先拒绝，不发 preview）。
 - **同 `sourceBatch` 默认合并**为同一业务批次：`batch_key='batch:'+sourceBatch`；累计 run 次数与新增/跳过/失败数量，保留首次/最近导入时间；`batchKey` 可显式隔离同名批次；`runKey` 幂等。
 - **每次 run 只写一条摘要审计**（`audit_logs.action='imported', entity_type='import_batch'`），**禁止再逐条写 `imported`**；逐行结果/原因/错误在 `import_batch_rows`，按需懒加载。

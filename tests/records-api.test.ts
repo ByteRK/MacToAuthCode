@@ -24,7 +24,7 @@ function tempDir(prefix = 'auth-records-test-') {
   return dir
 }
 function configFor(dir: string, timeZone = 'Asia/Shanghai'): AppConfig {
-  return { appName: 'test', host: '127.0.0.1', port: 8080, adminUser: 'admin', adminPassword: 'secret', operationPassword: 'operation-secret', dataDir: dir, databasePath: join(dir, 'db.sqlite'), publicDir: join(dir, 'public'), timeZone }
+  return { appName: 'test', host: '127.0.0.1', port: 8080, adminUser: 'admin', adminPassword: 'secret', operationPassword: 'operation-secret', dataDir: dir, databasePath: join(dir, 'db.sqlite'), publicDir: join(dir, 'public'), timeZone, importEnvironmentEnabled: true }
 }
 async function login(app: Awaited<ReturnType<typeof buildApp>>, config: AppConfig) {
   const response = await app.inject({ method: 'POST', url: '/api/admin/login', payload: { username: config.adminUser, password: config.adminPassword } })
@@ -108,7 +108,7 @@ describe('records API — allocations, facets, schema and session', () => {
         expect(response.json()).toEqual({ success: false, message: '未登录或登录已失效' })
       }
       const session = await app.inject({ method: 'GET', url: '/api/admin/session', headers })
-      expect(session.json()).toEqual({ success: true, data: { username: 'admin', permissions: ['*'] } })
+      expect(session.json()).toEqual({ success: true, data: { username: 'admin', permissions: ['*'], importEnvironmentEnabled: true } })
 
       const schema = await app.inject({ method: 'GET', url: '/api/admin/record-schema', headers })
       expect(schema.statusCode).toBe(200)
@@ -707,7 +707,7 @@ describe('records API — live logs, import batches and config-driven exports', 
       expect(preview.statusCode).toBe(200)
       expect(preview.json().data).toMatchObject({
         totalRows: 1, validCount: 1, duplicateCount: 0, sourceBatch: 'CLEAN-IMPORT', batchKey: 'batch:CLEAN-IMPORT',
-        existingBatch: null, duplicates: [],
+        environment: 'prod', existingBatch: null, duplicates: [],
       })
       expect((await batchList('CLEAN-IMPORT')).total).toBe(0)
 
@@ -763,6 +763,51 @@ describe('records API — live logs, import batches and config-driven exports', 
       expect(imported5.json().data).toMatchObject({ inserted: 1, sourceBatch: 'DEFAULT-PID' })
       expect(db.raw.prepare("SELECT pid FROM auth_codes WHERE did='DP-D1'").get()).toMatchObject({ pid: 'PORTABLE-PID' })
       expect((await batchList('DEFAULT-PID')).total).toBe(1)
+
+      // Import environment: prod is the default, test/dev append `_test`/`_dev` to every final PID.
+      const envFile = workbook([{ pid: 'ENV-PID', did: 'ENV-D1', license: 'ENV-L1' }])
+      const envPreview = await previewCall(envFile, { sourceBatch: 'ENV-TEST', environment: 'test' }, 'env.xlsx')
+      expect(envPreview.statusCode).toBe(200)
+      expect(envPreview.json().data).toMatchObject({ environment: 'test', validCount: 1, duplicateCount: 0 })
+      const imported6 = await importCall(envFile, { sourceBatch: 'ENV-TEST', environment: 'test', runKey: 'env-run-1' }, 'env.xlsx')
+      expect(imported6.statusCode).toBe(200)
+      expect(imported6.json().data).toMatchObject({ inserted: 1, sourceBatch: 'ENV-TEST' })
+      expect(db.raw.prepare("SELECT pid FROM auth_codes WHERE did='ENV-D1'").get()).toMatchObject({ pid: 'ENV-PID_test' })
+
+      const devFile = workbook([{ pid: 'ENV-PID', did: 'ENV-D2', license: 'ENV-L2' }])
+      const imported7 = await importCall(devFile, { sourceBatch: 'ENV-DEV', environment: 'dev' }, 'env-dev.xlsx')
+      expect(imported7.statusCode).toBe(200)
+      expect(db.raw.prepare("SELECT pid FROM auth_codes WHERE did='ENV-D2'").get()).toMatchObject({ pid: 'ENV-PID_dev' })
+
+      const badEnv = await previewCall(envFile, { sourceBatch: 'ENV-BAD', environment: 'staging' }, 'env-bad.xlsx')
+      expect(badEnv.statusCode).toBe(400)
+      expect(badEnv.json()).toMatchObject({ success: false, message: '导入环境无效：仅支持 prod（正式环境）、test（测试环境）、dev（开发环境）' })
+      expect((await batchList('ENV-BAD')).total).toBe(0)
+
+      // With the config switch off, login/session advertise it and every import is forced to production.
+      const offDir = tempDir()
+      const offConfig: AppConfig = { ...configFor(offDir), importEnvironmentEnabled: false }
+      const offApp = await buildApp(offConfig)
+      try {
+        const offLogin = await offApp.inject({ method: 'POST', url: '/api/admin/login', payload: { username: offConfig.adminUser, password: offConfig.adminPassword } })
+        expect(offLogin.json().data).toMatchObject({ username: 'admin', importEnvironmentEnabled: false })
+        const offHeaders = { cookie: offLogin.headers['set-cookie'] as string }
+        const offSession = await offApp.inject({ method: 'GET', url: '/api/admin/session', headers: offHeaders })
+        expect(offSession.json().data).toMatchObject({ username: 'admin', importEnvironmentEnabled: false })
+        const offMultipart = (url: string, fields: Record<string, string>) => {
+          const multipart = multipartBody(fields, { name: 'off.xlsx', buffer: envFile })
+          return offApp.inject({ method: 'POST', url, headers: { ...offHeaders, ...multipart.headers }, payload: multipart.payload })
+        }
+        const offPreview = await offMultipart('/api/admin/imports/preview', { sourceBatch: 'ENV-OFF', environment: 'test' })
+        expect(offPreview.statusCode).toBe(200)
+        expect(offPreview.json().data).toMatchObject({ environment: 'prod', validCount: 1, duplicateCount: 0 })
+        const offImport = await offMultipart('/api/admin/imports', { sourceBatch: 'ENV-OFF', environment: 'dev', runKey: 'off-run-1' })
+        expect(offImport.statusCode).toBe(200)
+        expect(offImport.json().data).toMatchObject({ inserted: 1, skipped: 0, sourceBatch: 'ENV-OFF' })
+        const offCodes = await offApp.inject({ method: 'GET', url: '/api/admin/codes?page=1&pageSize=20&pid=ENV-PID', headers: offHeaders })
+        expect(offCodes.json().data.items).toHaveLength(1)
+        expect(offCodes.json().data.items[0]).toMatchObject({ pid: 'ENV-PID', did: 'ENV-D1' })
+      } finally { await offApp.close() }
     } finally { await app.close() }
   })
 })

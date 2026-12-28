@@ -22,6 +22,7 @@
 | `--debug`（布尔开关） | `AUTH_PLATFORM_DEBUG` | 开启全部 HTTP 访问日志；默认仅格式化打印设备接口完整请求/响应 |
 | `--config <path>` | — | 指定 JSON 配置文件 |
 
+- 配置文件另有 `importEnvironmentEnabled`（默认 `false`，**仅配置文件**，无 CLI/环境变量）：`false` 时批量导入隐藏环境选择，登录/会话接口下发 `importEnvironmentEnabled:false`，服务端强制 `prod`；前端把页面内记忆的测试/开发选择复位为正式环境（当前没有 localStorage 等持久记忆）。只有显式设为 `true` 才显示测试/开发环境选项。非法值拒绝启动。
 - `package.json` 启动：`yarn dev`（先 build:web 再 tsx watch server）；`yarn start`（`node --experimental-sqlite dist/server/main.js`）；独立可执行文件 `AuthCodePlatform`。
 - `AUTH_PLATFORM_*` 环境变量在测试/E2E 中可能残留：`tests/e2e` 启动应用时显式传 CLI 并清理 env；本地手动跑时注意命令行覆盖。
 - 管理员默认值仅用于本地开发；**README 不展示默认密码**；生产必须在启动配置中分别设置强登录密码与操作密码。

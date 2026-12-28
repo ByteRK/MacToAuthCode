@@ -12,7 +12,7 @@
 |---|---|
 | 开发（先构建 Web，再 watch 服务端） | `yarn dev` |
 | 类型检查（Web + Server） | `yarn typecheck` |
-| 全量 Vitest | `yarn test`（当前 **19 文件 / 95 用例**，`records-api` 14 项） |
+| 全量 Vitest | `yarn test`（当前 **19 文件 / 97 用例**，`records-api` 14 项、`excel-import` 6 项） |
 | 构建（typecheck + Web + Server） | `yarn build`（2.1.0：E2E 构建 `dist/public` 01:28:10、`dist/server` 01:28:11；01:36 打包时同源码重建） |
 | 仅 Web / 仅 Server | `yarn build:web` / `yarn build:server` |
 | 运行构建产物 | `yarn start`（`node --experimental-sqlite dist/server/main.js`） |
@@ -27,10 +27,10 @@
 
 ## 2. Vitest 测试地图
 
-- 既有回归（11 文件 43 项）：设备接口/契约、管理 API、Excel 导入、PID、备注、生产计数、ADB、Telnet、归档、配置、时间。
+- 既有回归（11 文件 45 项）：设备接口/契约、管理 API、Excel 导入（6 项，含导入环境）、PID、备注、生产计数、ADB、Telnet、归档、配置、时间。
 - 新增/扩展（8 文件 52 项）：`db-migration` 9、`import-batch` 7、`records-api` **14**、`endpoint-contract` 7、`record-config` 4、`merge-records` 4、`auth-redirect` 2、`design-system` 5。
-- 共 **19 文件 / 95 项**；本地有真实 `data/` 时 95 全通过（`artifacts/vitest-full.log`；`yarn typecheck` 通过，`yarn build` 01:28，冻结脚本 `ok:true`）。**干净克隆/CI 没有 `data/`**：`db-migration` 真实数据副本与 `records-api` 真实归档两项用 `it.skipIf` 自动跳过 → **93 passed + 2 skipped**（退出码 0）；可用 `AUTH_TEST_DATA_DIR` 指向只读旧快照。不要删这两个跳过保护，也不要把 live `data/` 提交进仓库。测试代码改动同样属于产品变更，需认真审查。
-- `records-api.test.ts` 新增/强化的守卫：9 条旧端点登录后 **404**（未登录访问 `/api/admin/*` 仍先 401，包括已移除路径；独立包冒烟已验证）；`page_size` 与单数 `action` 被忽略；imports 只认 camelCase、`fileName` 缺省回退上传文件名、`batchKey` 隔离、snake_case 忽略；`records/log-archives`、`exports/assigned`、`exports/pid-remarks`、`imports/template`。
+- 共 **19 文件 / 97 项**；本地有真实 `data/` 时 97 全通过（2026-12-28 复跑；`yarn typecheck` 通过，`yarn build` 通过，冻结脚本 `ok:true`）。**干净克隆/CI 没有 `data/`**：`db-migration` 真实数据副本与 `records-api` 真实归档两项用 `it.skipIf` 自动跳过 → **95 passed + 2 skipped**（退出码 0）；可用 `AUTH_TEST_DATA_DIR` 指向只读旧快照。不要删这两个跳过保护，也不要把 live `data/` 提交进仓库。测试代码改动同样属于产品变更，需认真审查。
+- `records-api.test.ts` 新增/强化的守卫：9 条旧端点登录后 **404**（未登录访问 `/api/admin/*` 仍先 401，包括已移除路径；独立包冒烟已验证）；`page_size` 与单数 `action` 被忽略；imports 只认 camelCase、`fileName` 缺省回退上传文件名、`batchKey` 隔离、snake_case 忽略、`environment` 后缀与非法值 400；`records/log-archives`、`exports/assigned`、`exports/pid-remarks`、`imports/template`。
 - 运行单个文件：`node ./node_modules/vitest/vitest.mjs run tests/<name>.test.ts`。
 - **不要**为了让测试通过而删断言/放宽校验；先判断是产品缺陷、测试假设还是数据状态变化（如真实库迁移后被使用，见 [pitfalls.md](pitfalls.md)）。
 
@@ -77,7 +77,7 @@
 | 冻结设备接口 | 上述 + 冻结基线脚本 + `device-api`/`endpoint-contract` + 真实进程冒烟；不得改变旧行为（只有这两个接口保留兼容） |
 | 数据库/迁移/回填 | `db-migration`、`import-batch`、`records-api`；在隔离副本练 `db:status`/`db:migrate`/`db:restore`；绝不写 live data |
 | 配置/启动/打包/部署指引 | `config.test.ts`、`yarn build`、必要时 `yarn package:standalone` 冒烟并核对包根 `DEPLOYMENT.md`；核对 `deploy/DEPLOYMENT.md`、`docs/operations.md`、`config.example.json`、deploy 示例；tag workflow 校验 |
-| 发版/标签 | 先看 [git-release.md](git-release.md)；版本/构建/测试（19/95）、版本一致性、打包与 `DEPLOYMENT.md` 校验 |
+| 发版/标签 | 先看 [git-release.md](git-release.md)；版本/构建/测试（19/97）、版本一致性、打包与 `DEPLOYMENT.md` 校验 |
 
 ## 6. 文档维护流程（本次重组后约定）
 
@@ -93,6 +93,7 @@
 ## 7. Windows 与工作区注意
 
 - PowerShell 路径/引号：含空格路径加引号；`node --experimental-sqlite` 的 warning 正常；`git diff --check` 对 CRLF 可能提示 warning，无内容错误即可。
+- `yarn dev` / `yarn build:web` 若报 esbuild 临时文件 `Access is denied`：esbuild 会把超过 1MB 的 transform 输入写入系统临时目录；`vite.config.ts` 已把 Vite/esbuild 临时目录固定到项目内 `.tmp/vite`（已忽略），无需修改系统 `TEMP`/`TMP`。修改构建入口时不要移除这段配置。
 - 不要提交 `.qa/`、`.work/`、`.inspect/`、`artifacts/`、`data/`、`node_modules/`、`dist/`、`release/`、`build/`、本地 `config*.json`、日志；详见 `.gitignore` 与 [git-release.md](git-release.md)。
 - 不要复制真实 `data/` 到被忽略目录以外或在 E2E 里写它；E2E 用 `QA_LEGACY_DATA_DIR` 只读基线源，再由 harness 复制到 `.qa/tmp/<runId>/...`；禁止用应用预先打开基线源目录。
 - 结束测试进程：确认端口 18081（full）/18112（几何回归）/8080（开发）等已释放（`Get-NetTCPConnection -State Listen`）；18080 属已退役 baseline；`--keep` 保留现场只在需要排障时用。

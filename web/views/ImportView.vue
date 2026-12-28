@@ -2,6 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { ImportBatchSummary, ImportDuplicate, ImportPreview, ImportResult } from '../../shared/contracts'
+import {
+  DEFAULT_IMPORT_ENVIRONMENT,
+  IMPORT_ENVIRONMENT_OPTIONS,
+  importEnvironmentOption,
+  type ImportEnvironment,
+} from '../../shared/import-environment'
 import { IMPORT_BATCH_STATUS_LABELS, type FieldDef } from '../../shared/record-config'
 import { errorDetails, errorMessage, exportsApi, importApi } from '../api'
 import AppIcon from '../components/AppIcon.vue'
@@ -11,6 +17,7 @@ import PageHeader from '../components/PageHeader.vue'
 import RecordCell from '../components/RecordCell.vue'
 import StatePanel from '../components/StatePanel.vue'
 import { toast } from '../composables/useToast'
+import { session } from '../stores/session'
 import { formatDateTime } from '../utils/time'
 
 type DownloadKind = 'template' | 'assigned'
@@ -20,14 +27,16 @@ const router = useRouter()
 const file = ref<File | null>(null)
 const defaultPid = ref('')
 const sourceBatch = ref('')
+const environment = ref<ImportEnvironment>(DEFAULT_IMPORT_ENVIRONMENT)
 const preview = ref<ImportPreview | null>(null)
 const result = ref<ImportResult | null>(null)
+const resultEnvironment = ref<ImportEnvironment>(DEFAULT_IMPORT_ENVIRONMENT)
 const checking = ref(false)
 const committing = ref(false)
 const downloading = ref<DownloadKind | ''>('')
 const flowError = ref('')
 const flowDetails = ref<string[]>([])
-const previewInput = ref({ defaultPid: '', sourceBatch: '' })
+const previewInput = ref({ defaultPid: '', sourceBatch: '', environment: DEFAULT_IMPORT_ENVIRONMENT })
 const runKey = ref('')
 
 const batches = ref<ImportBatchSummary[]>([])
@@ -62,6 +71,18 @@ const resultTone = computed(() => {
   return 'success'
 })
 const resultStatusLabel = computed(() => IMPORT_BATCH_STATUS_LABELS[result.value?.status ?? ''] ?? '已完成')
+const environmentEnabled = computed(() => session.state.importEnvironmentEnabled === true)
+const effectiveEnvironment = computed<ImportEnvironment>(() =>
+  environmentEnabled.value ? environment.value : DEFAULT_IMPORT_ENVIRONMENT,
+)
+const selectedEnvironment = computed(() => importEnvironmentOption(effectiveEnvironment.value))
+const environmentHint = computed(() => {
+  const option = selectedEnvironment.value
+  return option.pidSuffix
+    ? `${option.label}：最终 PID 自动追加 ${option.pidSuffix}（如 abcdefg${option.pidSuffix}）`
+    : '正式环境：PID 保持不变'
+})
+const resultEnvironmentLabel = computed(() => importEnvironmentOption(resultEnvironment.value).label)
 const canCheck = computed(() => Boolean(file.value) && !checking.value && !committing.value)
 const canCommit = computed(
   () => Boolean(preview.value && preview.value.validCount > 0 && runKey.value) && !committing.value && !checking.value,
@@ -95,7 +116,7 @@ function invalidatePreview() {
   runKey.value = ''
   flowError.value = ''
   flowDetails.value = []
-  previewInput.value = { defaultPid: '', sourceBatch: '' }
+  previewInput.value = { defaultPid: '', sourceBatch: '', environment: DEFAULT_IMPORT_ENVIRONMENT }
 }
 
 function onFileChange(next: File | null) {
@@ -108,7 +129,7 @@ function onFileChange(next: File | null) {
   runKey.value = ''
   flowError.value = ''
   flowDetails.value = []
-  previewInput.value = { defaultPid: '', sourceBatch: '' }
+  previewInput.value = { defaultPid: '', sourceBatch: '', environment: DEFAULT_IMPORT_ENVIRONMENT }
 }
 
 watch([defaultPid, sourceBatch], () => {
@@ -120,8 +141,33 @@ watch([defaultPid, sourceBatch], () => {
   if (!preview.value) return
   const pid = defaultPid.value.trim()
   const batch = sourceBatch.value.trim()
-  if (pid === previewInput.value.defaultPid && batch === previewInput.value.sourceBatch) return
+  if (
+    pid === previewInput.value.defaultPid &&
+    batch === previewInput.value.sourceBatch &&
+    environment.value === previewInput.value.environment
+  ) return
   invalidatePreview()
+})
+
+// The environment changes the final PID, so duplicate checks must rerun after a preview exists.
+watch(environment, () => {
+  if (committing.value) return
+  if (checking.value) {
+    previewSeq += 1
+    checking.value = false
+    void checkFile()
+    return
+  }
+  if (!preview.value) return
+  if (environment.value === previewInput.value.environment) return
+  invalidatePreview()
+  void checkFile()
+})
+
+// The selector only lives in this page (no persisted preference). If the feature is turned off
+// while a non-production choice is still remembered, reset it so the next import is production.
+watch(environmentEnabled, (enabled) => {
+  if (!enabled) environment.value = DEFAULT_IMPORT_ENVIRONMENT
 })
 
 async function checkFile() {
@@ -138,14 +184,15 @@ async function checkFile() {
   const mySeq = ++previewSeq
   const pid = defaultPid.value.trim()
   const batch = sourceBatch.value.trim()
+  const selected = effectiveEnvironment.value
   checking.value = true
   flowError.value = ''
   flowDetails.value = []
   const attemptKey = createRunKey()
   try {
-    const inspected = await importApi.preview(current, { defaultPid: pid, sourceBatch: batch })
+    const inspected = await importApi.preview(current, { defaultPid: pid, sourceBatch: batch, environment: selected })
     if (mySeq !== previewSeq || file.value !== current) return
-    previewInput.value = { defaultPid: pid, sourceBatch: inspected.sourceBatch }
+    previewInput.value = { defaultPid: pid, sourceBatch: inspected.sourceBatch, environment: inspected.environment }
     runKey.value = attemptKey
     preview.value = inspected
     // An auto-generated batch name is shown back in the field so it can be reused or edited.
@@ -169,7 +216,7 @@ function resetPreviewState() {
   runKey.value = ''
   flowError.value = ''
   flowDetails.value = []
-  previewInput.value = { defaultPid: '', sourceBatch: '' }
+  previewInput.value = { defaultPid: '', sourceBatch: '', environment: DEFAULT_IMPORT_ENVIRONMENT }
 }
 
 function cancelPreview() {
@@ -197,6 +244,7 @@ async function commitImport() {
     const imported = await importApi.commit(current, {
       defaultPid: previewInput.value.defaultPid,
       sourceBatch: previewInput.value.sourceBatch,
+      environment: previewInput.value.environment,
       runKey: attemptKey,
     })
     if (imported.status === 'failed') {
@@ -207,10 +255,11 @@ async function commitImport() {
       void loadBatches()
       return
     }
+    resultEnvironment.value = previewInput.value.environment
     result.value = imported
     preview.value = null
     runKey.value = ''
-    previewInput.value = { defaultPid: '', sourceBatch: '' }
+    previewInput.value = { defaultPid: '', sourceBatch: '', environment: DEFAULT_IMPORT_ENVIRONMENT }
     toast.success(`已导入 ${imported.inserted} 条授权码`)
     void loadBatches()
   } catch (error) {
@@ -232,7 +281,7 @@ function resetFlow() {
   runKey.value = ''
   flowError.value = ''
   flowDetails.value = []
-  previewInput.value = { defaultPid: '', sourceBatch: '' }
+  previewInput.value = { defaultPid: '', sourceBatch: '', environment: DEFAULT_IMPORT_ENVIRONMENT }
 }
 
 function viewBatch() {
@@ -323,6 +372,7 @@ onBeforeUnmount(() => {
                 <h2 id="import-result-title">导入完成</h2>
                 <p>
                   批次 <span class="batch-tag">{{ result.sourceBatch }}</span>
+                  <span v-if="environmentEnabled" class="badge badge--info">{{ resultEnvironmentLabel }}</span>
                   <span v-if="result.runCount > 1" class="badge badge--accent">合并 {{ result.runCount }} 次</span>
                 </p>
               </div>
@@ -407,6 +457,25 @@ onBeforeUnmount(() => {
                   :disabled="checking || committing"
                 />
               </div>
+              <div v-if="environmentEnabled" class="field-stack">
+                <label class="field-label" for="import-environment">导入环境</label>
+                <el-select
+                  id="import-environment"
+                  v-model="environment"
+                  data-testid="import-environment"
+                  aria-label="导入环境"
+                  placeholder="选择导入环境"
+                  :disabled="checking || committing"
+                >
+                  <el-option
+                    v-for="option in IMPORT_ENVIRONMENT_OPTIONS"
+                    :key="option.value"
+                    :label="option.label"
+                    :value="option.value"
+                  />
+                </el-select>
+                <span class="field-hint">{{ environmentHint }}</span>
+              </div>
             </div>
 
             <div class="import-actions">
@@ -451,10 +520,20 @@ onBeforeUnmount(() => {
               <div class="import-preview__head">
                 <div>
                   <h2 id="import-preview-title">检查结果</h2>
-                  <p>批次 <span class="batch-tag">{{ preview.sourceBatch }}</span></p>
+                  <p>
+                    批次 <span class="batch-tag">{{ preview.sourceBatch }}</span>
+                    <span v-if="environmentEnabled" class="badge badge--info" data-testid="import-preview-environment">
+                      {{ importEnvironmentOption(preview.environment).label }}
+                    </span>
+                  </p>
                 </div>
                 <span class="badge badge--info">尚未导入</span>
               </div>
+
+              <p v-if="environmentEnabled && importEnvironmentOption(preview.environment).pidSuffix" class="import-preview__note">
+                <AppIcon name="info" size="xs" />已在 PID 后追加
+                {{ importEnvironmentOption(preview.environment).pidSuffix }}；重复检查与确认导入均按追加后的 PID 处理。
+              </p>
 
               <dl class="stat-grid">
                 <div class="stat-tile">

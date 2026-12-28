@@ -48,6 +48,7 @@
 - 排序：默认降序，首次点击切换升序；非默认列可回默认；排序变化回第 1 页，并与 `aria-sort`/URL 一致。
 - 分页：`AppPagination` 封装 Element 分页；默认 20，记录/批次常用 20/50/100；每页数量变化的控件必须可访问（`AppPagination` 自动给内部下拉加 `aria-label="每页条数"`）。`AppPagination` 内部分页下拉不能回退为无名称控件。
 - 自动刷新：`useAutoRefresh` 默认 5 秒，`throttleMs` 从**请求开始**计时（不能从结束计时，否则隔拍跳过）；标签页隐藏/抽屉打开/归档只读/编辑中等场景通过 `pause` 暂停；操作记录用 `mergeOperationRecordPage` 同 key 就地合并，不能追加重复批次行；其余列表在翻页/筛选变化时重置状态。
+- 批量导入的环境选择：默认“正式环境”；可选项/后缀来自 `shared/import-environment.ts`（测试环境 `_test`、开发环境 `_dev`）。切换环境时必须让旧预览失效并自动重新检查（重复校验按最终 PID），确认导入必须使用生成该预览时的 `environment`；预览/结果需展示环境，默认 PID 也适用后缀规则。显示开关来自会话的 `importEnvironmentEnabled`（`session.state`，由登录/会话接口下发，未下发按 `false`）：只有 `true` 才渲染选择器与环境徽标；为 `false` 时不渲染，请求强制 `prod`，并把页面内记忆的测试/开发选择复位为正式环境；不要把该选择写入 localStorage 等持久存储。
 - 详情/弹层：`AppDrawer` / `AppDialog` 封装焦点陷阱、Esc、返回触发焦点、body 滚动锁；关闭后 Element Plus 的隐藏抽屉 DOM 可能仍在，**测试/脚本必须用 `.app-drawer.open, .el-drawer.open` 或 `:visible`，不要裸 `.app-drawer`**；`RecordFilters` 的 `/` 快捷键只被**真正可见**的 overlay/drawer/dialog/移动导航阻断（不能简单 `querySelector('.el-drawer')`）。
 - 移动端：≤768px 记录表格切卡片（`RecordTable` 输出 `.record-card`，桌面表不同时渲染）；移动导航抽屉打开后 `main` 需 `inert`、Tab 焦点锁在侧栏、Esc/关闭按钮/遮罩关闭并还焦点到菜单按钮、释放滚动锁。
 

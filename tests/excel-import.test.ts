@@ -59,4 +59,49 @@ describe('Excel inventory import',()=>{
     expect(repo.findByPidDid('FILE-PID','D11')).not.toBeNull()
     expect(repo.findByPidDid('PAGE-PID','D11')).toBeNull()
   })
+
+  it('appends _test/_dev to imported PIDs by environment, defaults to production and keeps production PIDs unchanged',()=>{
+    const file=workbook([{pid:'abcdefg',did:'D-ENV-1',license:'L-ENV-1'}])
+    const prodPreview=service.preview(file,'ENV-PROD')
+    expect(prodPreview).toMatchObject({environment:'prod',validCount:1})
+    service.import(file,'ENV-PROD')
+    expect(repo.findByPidDid('abcdefg','D-ENV-1')).not.toBeNull()
+    expect(repo.findByPidDid('abcdefg_test','D-ENV-1')).toBeNull()
+
+    const testPreview=service.preview(file,'ENV-TEST','','test')
+    expect(testPreview).toMatchObject({environment:'test',validCount:1})
+    service.import(file,'ENV-TEST','',{environment:'test'})
+    expect(repo.findByPidDid('abcdefg_test','D-ENV-1')).not.toBeNull()
+    service.import(file,'ENV-DEV','',{environment:'开发环境'})
+    expect(repo.findByPidDid('abcdefg_dev','D-ENV-1')).not.toBeNull()
+    expect(database.raw.prepare("SELECT pid FROM import_batch_rows WHERE did='D-ENV-1' ORDER BY id").all().map(row=>(row as {pid:string}).pid)).toEqual(['abcdefg','abcdefg_test','abcdefg_dev'])
+
+    // The page default PID is suffixed too when the workbook has no pid column.
+    const noPid=workbook([{did:'D-ENV-DEFAULT',license:'L-ENV-DEFAULT'}])
+    service.import(noPid,'ENV-DEFAULT','abcdefg',{environment:'test'})
+    expect(repo.findByPidDid('abcdefg_test','D-ENV-DEFAULT')).not.toBeNull()
+
+    // Final PID length is validated after appending the suffix.
+    let lengthError:unknown
+    try{service.preview(workbook([{pid:'x'.repeat(98),did:'D-ENV-LONG',license:'L-ENV-LONG'}]),'ENV-LONG','','test')}
+    catch(error){lengthError=error}
+    expect((lengthError as Error)?.message).toBe('导入校验失败')
+    expect((lengthError as {details?:string[]})?.details).toEqual(['第 2 行：PID 长度不能超过 100'])
+  })
+
+  it('checks duplicates against the suffixed PID and rejects unknown environments without writing batches',()=>{
+    repo.create({pid:'P1_test',did:'D1',license:'OLD',payload:{}})
+    const file=workbook([{pid:'P1',did:'D1',license:'NEW'}])
+    expect(service.preview(file,'ENV-DUP-PROD')).toMatchObject({environment:'prod',validCount:1,duplicateCount:0})
+    const testPreview=service.preview(file,'ENV-DUP-TEST','','test')
+    expect(testPreview).toMatchObject({environment:'test',validCount:0,duplicateCount:1})
+    expect(testPreview.duplicates[0]).toMatchObject({row:2,pid:'P1_test',did:'D1',duplicateWith:'available'})
+    expect(service.import(file,'ENV-DUP-TEST','',{environment:'test'})).toMatchObject({inserted:0,skipped:1})
+    expect(service.preview(file,'ENV-DUP-DEV','','dev')).toMatchObject({validCount:1,duplicateCount:0})
+
+    const batchesBefore=Number((database.raw.prepare('SELECT COUNT(*) total FROM import_batches').get() as {total:number}).total)
+    expect(()=>service.preview(file,'ENV-BAD','','staging')).toThrow('导入环境无效')
+    expect(()=>service.import(file,'ENV-BAD','',{environment:'staging'})).toThrow('导入环境无效')
+    expect(Number((database.raw.prepare('SELECT COUNT(*) total FROM import_batches').get() as {total:number}).total)).toBe(batchesBefore)
+  })
 })

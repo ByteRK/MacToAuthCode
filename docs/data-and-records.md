@@ -93,16 +93,17 @@ Excel ─▶ import_batches / import_batch_runs / import_batch_rows ─▶ auth_
 ### 5.1 解析与校验（`ExcelService.parse`）
 
 - 读取第一个工作表；`expandSheetRange` 按真实单元格重算范围（修正第三方 xlsx 偏小的 `<dimension>`，否则会静默丢行）。表头 trim + 小写匹配；必需列 `pid`、`did`、`license`；**仅当文件完全没有 `pid` 列时**才用页面 `defaultPid` 补全（文件有 `pid` 列但某行为空不会回退默认 PID）。
-- 数据行号 = 表内行索引 + 2；`pid` 经 `normalizePid`，`did`/`license` 去首尾空白后必须非空；其余列全部进入自定义 `payload`（字符串 trim）。缺失列、空表、无工作表、任意行校验失败均整份失败，不写入任何授权码。
+- 导入环境由 `shared/import-environment.ts` 定义：`prod`（默认，正式环境，PID 不变）、`test`（追加 `_test`）、`dev`（追加 `_dev`），也接受对应中文标签。`parse` 在组装每行 PID 时追加环境后缀（`defaultPid` 与文件 `pid` 都适用），再经 `normalizePid` 校验最终 PID 非空且长度 ≤100；因此预览重复判断、库存写入和批次行的 PID 都是最终 PID。配置文件 `importEnvironmentEnabled` 默认为 `false`：app 路由在调用 `ExcelService` 前把环境强制为 `prod`，页面隐藏环境选择并把已记忆的选择复位为正式环境；只有显式设为 `true` 才启用测试/开发选项与后缀。
+- 数据行号 = 表内行索引 + 2；`pid` 经环境后缀与 `normalizePid`，`did`/`license` 去首尾空白后必须非空；其余列全部进入自定义 `payload`（字符串 trim）。缺失列、空表、无工作表、任意行校验失败均整份失败，不写入任何授权码。环境值非法在解析前直接 400，不创建失败批次。
 - `sourceBatch` 为空时取当前显示时区的 `yyyyMMdd_HHmm`；预览与导入各自计算。管理页面在预览后把生成的 `sourceBatch` 固定下来并随确认提交，保证预览与导入同批；若直接调用 API 且每次都不传 `sourceBatch`，跨分钟重试会生成不同批次名。
 
 ### 5.2 预览（只读）
 
-`POST /api/admin/imports/preview` → `ImportPreview { totalRows, validCount, duplicateCount, sourceBatch, batchKey, existingBatch, duplicates[] }`。重复分类（按 `PID+DID`）：已存在且 `available` → `duplicateWith:'available'`/`未分配`；已存在且 `assigned` → `'assigned'`/`已分配`；同一文件内重复 → `'file'`/`导入文件内`。`existingBatch` 是按默认 `batchKey` 查到的现有批次。预览只读 `file`/`sourceBatch`/`defaultPid`（camelCase），不创建批次/行/审计；**不读取 `batchKey`/`runKey`**，返回的 `batchKey` 是默认 `batch:<sourceBatch>`（页面未暴露同名隔离开关）。旧 `/api/admin/import/preview` 已移除。
+`POST /api/admin/imports/preview` → `ImportPreview { totalRows, validCount, duplicateCount, sourceBatch, batchKey, environment, existingBatch, duplicates[] }`。重复分类（按最终 `PID+DID`，PID 已按环境追加后缀）：已存在且 `available` → `duplicateWith:'available'`/`未分配`；已存在且 `assigned` → `'assigned'`/`已分配`；同一文件内重复 → `'file'`/`导入文件内`。`existingBatch` 是按默认 `batchKey` 查到的现有批次。预览只读 `file`/`sourceBatch`/`defaultPid`/`environment`（camelCase），不创建批次/行/审计；**不读取 `batchKey`/`runKey`**，返回的 `batchKey` 是默认 `batch:<sourceBatch>`（页面未暴露同名隔离开关）。旧 `/api/admin/import/preview` 已移除。
 
 ### 5.3 确认导入（单事务）
 
-`POST /api/admin/imports`（multipart：`file` + camelCase 字段 `sourceBatch`/`defaultPid`/`runKey`/`batchKey`/`fileName`；**snake_case 静默忽略、不报 400**；`fileName` 缺省或空白时回退上传文件名）。在 `BEGIN IMMEDIATE` 事务内：
+`POST /api/admin/imports`（multipart：`file` + camelCase 字段 `sourceBatch`/`defaultPid`/`environment`/`runKey`/`batchKey`/`fileName`；**snake_case 静默忽略、不报 400**；`fileName` 缺省或空白时回退上传文件名）。`environment` 缺省为 `prod`；`test`/`dev` 在写入前给每行 PID 追加 `_test`/`_dev`（与预览同一解析规则）。在 `BEGIN IMMEDIATE` 事务内：
 
 1. 若带 `runKey` 且已存在对应 run → 直接返回既有结果（`ok:true`、`status` 为该 run 的计算状态或批次状态），不计库存、不新增行/审计。
 2. 重新执行分区（预览后库存可能变化）；重复项记为 skipped，不插入。

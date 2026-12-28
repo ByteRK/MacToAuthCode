@@ -3,6 +3,7 @@ import type { ImportBatchRow, ImportBatchSummary } from '../../shared/contracts'
 export interface SessionPayload {
   username: string
   permissions?: string[]
+  importEnvironmentEnabled?: boolean
 }
 
 export interface OverviewSummary {

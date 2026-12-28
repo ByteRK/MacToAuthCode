@@ -12,7 +12,7 @@
 | [operations.md](operations.md) | 启动配置优先级、CLI/环境变量、端口回退、时区、数据目录、迁移/备份/恢复运维、独立发行（含 `DEPLOYMENT.md` 校验）、部署与安全边界 | 部署、启停排查、改配置、备份恢复、构建发行包 |
 | [data-and-records.md](data-and-records.md) | 数据库结构与 v1–v3 迁移、记录模型配置、导入批次聚合、操作记录查询、审计归档、导出、当前真实库状态（动态）与 E2E 基线源 | 改数据库/导入/日志/导出/迁移；理解记录数据流 |
 | [api.md](api.md) | **唯一保留兼容承诺**的冻结设备接口/健康检查；当前唯一一套管理端接口（记录/归档/批次/导入/导出）；v2.1.0 已移除旧管理端接口、旧别名与 404 回退 | 对接设备/管理 API；改接口或前端适配层 |
-| [development.md](development.md) | 开发环境、脚本命令、19 文件 / 95 用例测试地图、E2E 第 4 轮 79/79（2.1.0 构建 + `QA_LEGACY_DATA_DIR` 基线源）、baseline 套件退役、表单对齐回归、验证矩阵、文档维护与 Windows 注意 | 日常开发、写测试、排查失败、改文档结构 |
+| [development.md](development.md) | 开发环境、脚本命令、19 文件 / 97 用例测试地图、E2E 第 4 轮 79/79（2.1.0 构建 + `QA_LEGACY_DATA_DIR` 基线源，功能变更前历史记录）、baseline 套件退役、表单对齐回归、验证矩阵、文档维护与 Windows 注意 | 日常开发、写测试、排查失败、改文档结构 |
 | [deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md) | **最终用户部署指引**（独立发行包根目录随附）：包内容、运行要求、启动/改密、验证、Windows 服务/Linux systemd、备份升级回滚、常见问题、安全清单 | 拿到独立发行包后部署/升级；不要求 Node.js 源码环境 |
 
 ## 2026-12 页面重构档案
@@ -38,7 +38,7 @@
 - **拿到独立发行包部署/升级**：直接看 [deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)；需要了解配置/迁移/恢复原理再看 [operations.md](operations.md)。
 - **接口对接**：本文 → [api.md](api.md)；设备冻结行为再读 [.agents/business-rules.md](../.agents/business-rules.md)。
 - **接手前端/设计**：[.agents/frontend.md](../.agents/frontend.md) → [page-redesign/02-design-system.md](page-redesign/02-design-system.md) → [development.md](development.md) 的测试/几何回归 → 对应源码。
-- **查当前测试结果**：[development.md](development.md)（Vitest 19/95、E2E 第 4 轮 79/79 通过，报告 `artifacts/e2e-report.json`）；**历史缺陷与沿革**：[page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md)（§4.5 为 v2.1.0 复跑）与 [page-redesign/README.md](page-redesign/README.md)。
+- **查当前测试结果**：[development.md](development.md)（Vitest 19/97；E2E 第 4 轮 79/79 为功能变更前历史记录，报告 `artifacts/e2e-report.json`）；**历史缺陷与沿革**：[page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md)（§4.5 为 v2.1.0 复跑）与 [page-redesign/README.md](page-redesign/README.md)。
 
 ## 文档与产物边界
 
