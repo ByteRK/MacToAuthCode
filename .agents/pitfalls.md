@@ -48,7 +48,7 @@
 33. **`.qa/`、`artifacts/` 被误提交**：两者已加入 `.gitignore`；`.qa` 是隔离依赖/临时数据/日志，`artifacts` 是本地验收产物（可重生成，正式结论在 `docs/page-redesign/`）。测试代码 `tests/e2e/` 要提交。
 34. **文档旧路径/旧章节引用**：原 `docs/01`–`04` 已迁到 `docs/page-redesign/`；旧 `AGENTS.md §x` 已拆分到 `.agents/`。移动/改文档后全仓搜索 `docs/0[1-4]`、`AGENTS.md §`、旧文件名并检查相对链接。
 35. **README 被写成技术文档**：README 只保留功能/流程/规则 + 底部文档指引；技术栈、命令、API、目录结构、测试数据写 `docs/`，开发规则写 `.agents/`。
-36. **Yarn/npm 混用或版本标签不一致**：只用 Yarn 1；不提交 `package-lock.json`；发版 tag 必须与 `package.json` 版本一致（当前 `2.1.0` → `v2.1.0`；历史 `2.0.4` → `v2.0.4`）；改版本后重建 Web（页脚版本在构建时注入）。
+36. **Yarn/npm 混用或版本标签不一致**：只用 Yarn 1；不提交 `package-lock.json`；发版 tag 必须与 `package.json` 版本一致（当前 `2.2.0` → `v2.2.0`；历史 `2.1.0` → `v2.1.0`、`2.0.4` → `v2.0.4`）；改版本后重建 Web（页脚版本在构建时注入）。
 37. **git 状态误判**：提交/推送/标签状态以 `git` 为准，不要假设 HEAD 就是当前实现，也不要在文档中写死“尚未提交/已提交”；提交前看 `git status`/diff，不要把 data/证书/临时产物带入。
 
 ## v2.1.0 清理、部署指引与 E2E 基线（新增/强化）
@@ -73,5 +73,5 @@ yarn test          # 代码改动；仅文档可跳过
 git check-ignore -v .qa/package.json artifacts/e2e-report.json data/auth-platform.db   # 应被忽略
 # 检查 README 是否只含功能内容；docs/、.agents/、AGENTS.md 的关键链接是否可达
 node scripts/check-doc-links.mjs
-# 排查旧接口路径是否只出现在“已移除/历史”上下文；核对版本 2.1.0 与 deploy/DEPLOYMENT.md
+# 排查旧接口路径是否只出现在“已移除/历史”上下文；核对版本 2.2.0 与 deploy/DEPLOYMENT.md
 ```

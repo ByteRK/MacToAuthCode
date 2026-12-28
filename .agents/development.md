@@ -6,14 +6,14 @@
 
 - Node.js **≥ 22.5.0**（`node:sqlite` 实验 API；警告属正常）；Yarn **1.22.22**（`packageManager` 锁定）。不要用 npm/pnpm，不提交 `package-lock.json`。
 - 首次安装：`yarn install`（离线可 `yarn install --offline`）；Windows/Linux 均可运行；真实 Chrome 用于 E2E。
-- 当前版本 **`2.1.0`**（计划 tag `v2.1.0`）；主分支 `master`；提交/推送状态以 `git` 为准。
+- 当前版本 **`2.2.0`**（tag `v2.2.0`）；主分支 `master`；提交/推送状态以 `git` 为准。
 
 | 目的 | 命令 |
 |---|---|
 | 开发（先构建 Web，再 watch 服务端） | `yarn dev` |
 | 类型检查（Web + Server） | `yarn typecheck` |
 | 全量 Vitest | `yarn test`（当前 **20 文件 / 100 用例**，`records-api` 14 项、`excel-import` 6 项、`remembered-login` 3 项） |
-| 构建（typecheck + Web + Server） | `yarn build`（2.1.0：E2E 构建 `dist/public` 01:28:10、`dist/server` 01:28:11；01:36 打包时同源码重建） |
+| 构建（typecheck + Web + Server） | `yarn build`（2.2.0：2026-12-28 重建 `dist/public` 与 `dist/server`） |
 | 仅 Web / 仅 Server | `yarn build:web` / `yarn build:server` |
 | 运行构建产物 | `yarn start`（`node --experimental-sqlite dist/server/main.js`） |
 | 数据库状态 / 迁移 / 恢复 | `yarn db:status` / `yarn db:migrate` / `yarn db:restore <backup> --force` |

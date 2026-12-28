@@ -1,6 +1,6 @@
 # 技术文档
 
-> 产品功能说明在仓库根目录 [README.md](../README.md)。本目录只放**当前项目的技术文档**（当前版本 `2.1.0`）；2026-12 页面重构的规范、验收与测试档案已迁到 [page-redesign/](page-redesign/README.md)（历史快照，顶部有 v2.1.0 后续变更补记）。
+> 产品功能说明在仓库根目录 [README.md](../README.md)。本目录只放**当前项目的技术文档**（当前版本 `2.2.0`）；2026-12 页面重构的规范、验收与测试档案已迁到 [page-redesign/](page-redesign/README.md)（历史快照，顶部有 v2.1.0 后续变更补记）。
 >
 > AI 协作入口是 [AGENTS.md](../AGENTS.md)；按任务拆分的开发规则与注意事项在 [.agents/](../.agents/README.md)。
 
@@ -47,4 +47,4 @@
 - **入库存档**：`README.md`、`AGENTS.md`、`.agents/`、`docs/`（含 `page-redesign/`）、`deploy/DEPLOYMENT.md`（及 deploy 模板）、`tests/`（含 E2E 代码）、`scripts/`、源码与配置示例。
 - **本地生成、不入库**：`.qa/`（隔离 QA 依赖/临时数据/日志）、`artifacts/`（E2E 报告、截图、axe JSON、迁移/对齐验证、live 数据快照等）、`data/`（运行数据库与备份）、`dist/`、`build/`、`release/`、日志与本地配置。详见根 [.gitignore](../.gitignore) 与 [.agents/git-release.md](../.agents/git-release.md)。
 - 归档文档里的 `artifacts/...` 链接指向本地验收产物；可按 `development.md` 的命令重新生成。
-- 最后整理：2026-12-28；项目版本 `2.1.0`（计划 tag `v2.1.0`）。真实 `data/` 仍在被业务使用、计数会变化（以只读观测和 E2E 基线源为准）；测试/迁移/接口状态以当前源码、最新 `artifacts/` 与本文档为准，后续变更请同步本文与相关文档。
+- 最后整理：2026-12-28；项目版本 `2.2.0`（tag `v2.2.0`）。真实 `data/` 仍在被业务使用、计数会变化（以只读观测和 E2E 基线源为准）；测试/迁移/接口状态以当前源码、最新 `artifacts/` 与本文档为准，后续变更请同步本文与相关文档。

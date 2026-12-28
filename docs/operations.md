@@ -1,8 +1,8 @@
 # 运维与部署
 
-> **文档定位**：当前版本（`2.1.0`）的配置、启动/停止、数据目录、迁移与恢复、日志、独立打包与发布（含发行包随附的最终用户部署指引）、故障排查；面向“把服务稳定跑起来并安全升级”。
+> **文档定位**：当前版本（`2.2.0`）的配置、启动/停止、数据目录、迁移与恢复、日志、独立打包与发布（含发行包随附的最终用户部署指引）、故障排查；面向“把服务稳定跑起来并安全升级”。
 > **适用读者**：部署/运维管理员、发版负责人、需要排查运行问题的维护者与 AI 代理。
-> **最后更新**：2026-12-24（v2.1.0）。命令与行为以 `package.json`、`server/config.ts`、`server/db/cli.ts`、`tools/build-standalone.mjs` 与 `.github/workflows/build-on-tag.yml` 为准；最终用户部署见 [deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)，历史验收证据见 [page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md)。
+> **最后更新**：2026-12-28（v2.2.0）。命令与行为以 `package.json`、`server/config.ts`、`server/db/cli.ts`、`tools/build-standalone.mjs` 与 `.github/workflows/build-on-tag.yml` 为准；最终用户部署见 [deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)，历史验收证据见 [page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md)。
 
 ## 1. 部署形态与前置条件
 
@@ -185,8 +185,8 @@ yarn db:status --data-dir <dataDir>
 
 ### 6.1 版本与标签
 
-- 版本只在 `package.json#version` 维护（当前 `2.1.0`，计划 tag `v2.1.0`）；`vite.config.ts` 构建时把版本注入 `__APP_VERSION__`（另有 `__BUILD_TIME__`），显示在运行总览页脚。**改版本后必须重新构建 Web**，否则页脚仍是旧值；当前 2.1.0 的 `dist/` 已重建并包含 D-15 表单对齐修复。
-- 标签名必须与版本一致（`2.1.0` ↔ `v2.1.0`；历史 `2.0.4` ↔ `v2.0.4`）。工作流本身**不校验**二者是否一致，发布前人工核对。`v2.1.0` 含管理端旧接口/别名/回退移除的**破坏性接口变更**，发布说明需指向 [api.md §1](api.md#1-总览与约定) 与 [§6.5](api.md#65-已移除的旧管理端接口一律-404) 让旧脚本迁移。
+- 版本只在 `package.json#version` 维护（当前 `2.2.0`，tag `v2.2.0`）；`vite.config.ts` 构建时把版本注入 `__APP_VERSION__`（另有 `__BUILD_TIME__`），显示在运行总览页脚。**改版本后必须重新构建 Web**，否则页脚仍是旧值；当前 2.2.0 的 `dist/` 已重建。
+- 标签名必须与版本一致（当前 `2.2.0` ↔ `v2.2.0`；历史 `2.1.0` ↔ `v2.1.0`、`2.0.4` ↔ `v2.0.4`）。工作流本身**不校验**二者是否一致，发布前人工核对。`v2.2.0` 为非破坏性功能版本（登录“记住账号和密码”、可配置的导入环境 PID 后缀）。`v2.1.0` 含管理端旧接口/别名/回退移除的**破坏性接口变更**，旧脚本迁移需指向 [api.md §1](api.md#1-总览与约定) 与 [§6.5](api.md#65-已移除的旧管理端接口一律-404)。
 
 ### 6.2 自动构建与发布（`.github/workflows/build-on-tag.yml`）
 

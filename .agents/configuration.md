@@ -1,6 +1,6 @@
 # 启动配置、端口、时区、发行与运行运维
 
-> 完整运维说明：[docs/operations.md](../docs/operations.md)；最终用户部署指引：[deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)。本页给改配置/部署时最需要记住的规则。当前版本 `2.1.0`（计划 tag `v2.1.0`）。
+> 完整运维说明：[docs/operations.md](../docs/operations.md)；最终用户部署指引：[deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)。本页给改配置/部署时最需要记住的规则。当前版本 `2.2.0`（tag `v2.2.0`）。
 
 ## 配置来源与优先级
 
@@ -56,5 +56,5 @@ yarn package:standalone    # → release/AuthCodePlatform/（当前系统构建�
 - **发行包根目录携带 `DEPLOYMENT.md`**：源文件 `deploy/DEPLOYMENT.md`（面向最终用户：包内容、运行要求、CLI/config 启动、改默认密码、验证 `/healthz`、Windows 服务/Linux systemd、备份升级回滚、常见问题、安全清单）；`yarn package:standalone` 复制到 `release/AuthCodePlatform/DEPLOYMENT.md`（与可执行文件、`public/`、`deploy/`、`config.example.json` 同级）；tag workflow 在 `Build Standalone Package` 后执行 `Verify Deployment Guide In Package`，缺文件或 `<1000` 字节即失败，之后才归档 zip/tar.gz。`deploy/` 源目录同时保留服务模板与 `DEPLOYMENT.md`。
 - 服务示例：`deploy/windows/install-service.ps1`、`deploy/linux/auth-code-platform.service` + `auth-code-platform.env.example`；修改启动参数/环境变量时两份示例与 `config.example.json`、`docs/operations.md`、本文件同步。
 - 改发行包内容、启动方式、服务安装、备份/升级/回滚步骤时同步 `deploy/DEPLOYMENT.md` 与 `docs/operations.md`；不要把 `DEPLOYMENT.md` 漏出包外或绕过 workflow 校验。**2026-12-24 01:36 已在 Windows 本机 `yarn package:standalone` 成功**：`release/AuthCodePlatform/` 含 exe、`public/`、`deploy/`、`config.example.json`、包根 `DEPLOYMENT.md`（11,206 B）；单文件 exe 冒烟 `/healthz` 200、`/login` 200、管理员登录 200；带 Cookie 旧路径全 404、未登录旧路径 401。**Linux/macOS 尚未实机打包**，由 tag CI 三平台验证；打包重建 `dist/` 为 01:36（同源码），E2E 报告基于 01:28 构建，结论不变。
-- 版本号来自 `package.json`（当前 `2.1.0`），Vite 在构建时注入 `__APP_VERSION__`/`__BUILD_TIME__` 显示在页脚；改版本/发版前必须重建 Web（详见 [git-release.md](git-release.md)）。
+- 版本号来自 `package.json`（当前 `2.2.0`），Vite 在构建时注入 `__APP_VERSION__`/`__BUILD_TIME__` 显示在页脚；改版本/发版前必须重建 Web（详见 [git-release.md](git-release.md)）。
 - 仅 HTTP、面向可信局域网，不提供 HTTPS；若对外暴露需在反向代理层终止 TLS/限制访问，修改部署文档时要明确。

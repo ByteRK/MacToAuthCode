@@ -8,7 +8,7 @@
 
 - **产品**：授权码分发平台。管理员浏览器后台负责授权码库存、PID 备注与分发开关、生产计数、批量导入、ADB/Telnet 写入、分配与操作记录；设备按 PID + MAC 领取授权码。功能说明见 [README.md](README.md)。
 - **技术栈**：Node.js ≥ 22.5（`node:sqlite`）+ TypeScript + Fastify 5；Vue 3 + Element Plus 2 + Vite；Yarn 1.22（`packageManager` 已锁定，不要用 npm/pnpm，不要提交 `package-lock.json`）；单管理员、HTTP、无 Electron。
-- **版本**：`package.json` = **`2.1.0`**（计划 tag `v2.1.0`）；分支 `master`；提交、推送与标签状态以 `git` 为准。`2.1.0` 含“移除旧管理端接口/别名/回退 + 发行包携带 `DEPLOYMENT.md`”变更（见 [docs/page-redesign/README.md](docs/page-redesign/README.md) 顶部补记）。
+- **版本**：`package.json` = **`2.2.0`**（tag `v2.2.0`）；分支 `master`；提交、推送与标签状态以 `git` 为准。`2.2.0` 含登录“记住账号和密码”与可配置的导入环境 PID 后缀（`importEnvironmentEnabled`）；`2.1.0` 含“移除旧管理端接口/别名/回退 + 发行包携带 `DEPLOYMENT.md`”变更（见 [docs/page-redesign/README.md](docs/page-redesign/README.md) 顶部补记）。
 - **文档结构**：
   - [README.md](README.md)：只写**产品功能**，不放架构/命令/接口等技术细节；底部有完整文档指引（含部署指引）。
   - [docs/README.md](docs/README.md)：**当前技术文档**总览（架构、运维、数据/记录、接口、开发）。
@@ -62,7 +62,7 @@ node scripts/verify-form-alignment.mjs
 
 # 后端/接口/迁移改动
 node scripts/verify-frozen-endpoints.mjs
-yarn build           # 2.1.0：2026-12-28 15:34 重建 dist（含登录“记住账号和密码”；更早 01:28/01:36 构建见 docs）
+yarn build           # 2.2.0：2026-12-28 重建 dist（含导入环境选择与登录“记住账号和密码”）
 node tests/e2e/run.mjs --suite=full --port=18081   # 先设置 QA_LEGACY_DATA_DIR，见下
 
 # 仅文档/`.agents`/README 改动

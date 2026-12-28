@@ -2,7 +2,7 @@
 
 > **文档定位**：本地开发、脚本命令、Vitest/类型检查/构建、冻结接口基线比对、真实 Chrome E2E 与几何回归、验证矩阵、常见开发任务步骤、当前工作状态与发版前检查。
 > **适用读者**：参与开发/测试的工程师、QA、需要改代码或跑回归的 AI 代理。
-> **最后更新**：2026-12-28（`2.1.0`，含导入环境选择与登录页“记住账号和密码”）。规则速查见 [../.agents/development.md](../.agents/development.md) 与 [../.agents/pitfalls.md](../.agents/pitfalls.md)；E2E 运行细节见 [../tests/e2e/README.md](../tests/e2e/README.md)；历史结果见 [page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md) 与顶部日期补记。
+> **最后更新**：2026-12-28（`2.2.0`，含导入环境选择与登录页“记住账号和密码”）。规则速查见 [../.agents/development.md](../.agents/development.md) 与 [../.agents/pitfalls.md](../.agents/pitfalls.md)；E2E 运行细节见 [../tests/e2e/README.md](../tests/e2e/README.md)；历史结果见 [page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md) 与顶部日期补记。
 
 ## 1. 环境与工具链
 
@@ -15,7 +15,7 @@
 | 前端 | Vue 3.5、Element Plus 2.11、Vue Router 4.5；无 Pinia/其他状态库；无 Lucide/其他图标库 |
 | 测试 | Vitest 3（node 环境、`tests/**/*.test.ts`、单用例 15s 超时）；真实 Chrome + `.qa/` 隔离的 `playwright-core` 1.66 / `axe-core` 4.14 |
 | 平台 | 当前验证环境 Windows + PowerShell；`node:sqlite`、脚本与命令均按跨平台写法；Windows 细节见 §9 |
-| 版本 | `package.json#version = 2.1.0`（计划 tag `v2.1.0`）；分支 `master`；提交/推送状态以 `git` 为准（见 §8） |
+| 版本 | `package.json#version = 2.2.0`（tag `v2.2.0`）；分支 `master`；提交/推送状态以 `git` 为准（见 §8） |
 
 ## 2. 快速开始与脚本
 
@@ -182,13 +182,13 @@ node scripts/verify-form-alignment.mjs
 
 | 项 | 状态 |
 |---|---|
-| 版本 / 分支 | `2.1.0`（计划 tag `v2.1.0`）/ `master`；提交、推送与标签状态以 `git` 为准（本文不写死；发版前按 [../.agents/git-release.md](../.agents/git-release.md) 核对 `git status`/diff，只提交源代码、测试、文档、`.agents/` 与必要脚本） |
+| 版本 / 分支 | `2.2.0`（tag `v2.2.0`）/ `master`；提交、推送与标签状态以 `git` 为准（本文不写死；发版前按 [../.agents/git-release.md](../.agents/git-release.md) 核对 `git status`/diff，只提交源代码、测试、文档、`.agents/` 与必要脚本） |
 | 最新验证 | `yarn test` **20 文件 / 100 用例**（本地含 `data/`，2026-12-28 15:34 复跑；干净克隆/CI 预期为 98 passed + 2 skipped）；`yarn typecheck` 通过；`yarn build` 通过（2026-12-28 15:34 重建 `dist/public` 15:34:16 / `dist/server` 15:34:18）；冻结接口 `ok:true`（2026-12-28 复跑）；**登录页“记住账号和密码”** 通过 `remembered-login` 3 项单测、E2E `AUTH-09` 与 `A11Y-02`（勾选成功才保存、失败不写入、退出/新浏览器会话自动填入、取消勾选立即清除）；**完整 E2E 全量 = 80/80 PASS，0 FAIL/SKIP，0 defects，1 warning（A11Y-09 触控提示，非阻断）**（dist 15:34 + 只读基线源；runId `full-20261228-153420`，15:34:20–15:41:29；axe 5 页 0 violations；91 张截图；报告 `artifacts/e2e-report.json`）；历史第 4 轮 79/79、第三轮 79/79 与几何 13/13 作为沿革保留 |
 | 真实数据 | `data/` 已自动迁移 v3 且仍在被业务使用：00:50 快照 `audit_logs=33`、实时 logs=13；后续最新观测 `audit_logs=35`（曾测试生产计数/分发开关），旧 297/91/22/2 基线保留；`artifacts/live-data-state.json` 只是 00:50 旧快照；`data/backups/pre-migration-v2-20261223-163155.db` 保留；**E2E 用 `QA_LEGACY_DATA_DIR` 基线源，不用 live data** |
 | 构建 / 发行 | `dist/` 为 01:28 构建（E2E 第 4 轮使用）并在 01:36 打包时同源码重建（01:36:09/11）；**2026-12-24 01:36 已在 Windows 本机 `yarn package:standalone` 成功并冒烟**：`release/AuthCodePlatform/` 含 `AuthCodePlatform.exe`、`public/`、`deploy/`、`config.example.json`、包根 `DEPLOYMENT.md`（11,206 B）；单文件 exe `/healthz` 200、`/login` 200、管理员登录 200；Linux 与 **macOS x64** 由 tag workflow 构建（macOS 使用 `macos-15-intel`，因 GitHub arm64 runner 容量紧张排队 15 分钟会取消；Apple Silicon 用 Rosetta 2 运行；workflow 校验 `DEPLOYMENT.md` 存在且 ≥1,000 字节） |
 | 产物边界 | `artifacts/`、`.qa/`、`data/`、`dist/`、`build/`、`release/`、日志、本地 `config*.json` 不入 Git；`docs/`、`.agents/`、`tests/`（含 `tests/e2e/`）、`scripts/`、`README.md`、`AGENTS.md` 纳入版本管理 |
 
-**发版前清单**：① 更新 `package.json#version` 并提交；② 重新构建 Web（`__APP_VERSION__` 才会变；当前 2.1.0 已重建）；③ `yarn typecheck`、`yarn test`（20/100）、`yarn build`、冻结脚本、完整 E2E（`QA_LEGACY_DATA_DIR` 基线源）与几何回归；④ 在目标 OS 运行 `yarn package:standalone` 并核对包根 `DEPLOYMENT.md`、冒烟；⑤ 打与版本一致的 tag（`2.1.0` ↔ `v2.1.0`）并推送触发三平台构建/Release（`.github/workflows/build-on-tag.yml`，内置 `Verify Deployment Guide In Package`）；⑥ 确认数据备份与回滚路径（[operations.md](operations.md)）。
+**发版前清单**：① 更新 `package.json#version` 并提交；② 重新构建 Web（`__APP_VERSION__` 才会变；当前 2.2.0 已重建）；③ `yarn typecheck`、`yarn test`（20/100）、`yarn build`、冻结脚本、完整 E2E（`QA_LEGACY_DATA_DIR` 基线源）与几何回归；④ 在目标 OS 运行 `yarn package:standalone` 并核对包根 `DEPLOYMENT.md`、冒烟；⑤ 打与版本一致的 tag（`2.2.0` ↔ `v2.2.0`）并推送触发三平台构建/Release（`.github/workflows/build-on-tag.yml`，内置 `Verify Deployment Guide In Package`）；⑥ 确认数据备份与回滚路径（[operations.md](operations.md)）。
 
 ## 9. 故障排查（开发 / 测试）
 
