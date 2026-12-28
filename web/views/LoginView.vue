@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { nextTick, onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import { errorMessage } from '../api'
 import { session } from '../stores/session'
 import { clearRememberedRedirect, readRememberedRedirect, safeInternalPath } from '../utils/authRedirect'
+import { clearRememberedLogin, readRememberedLogin, saveRememberedLogin } from '../utils/rememberedLogin'
 
 const router = useRouter()
 const route = useRoute()
 const appVersion = __APP_VERSION__
 
-const form = reactive({ username: '', password: '' })
+const remembered = readRememberedLogin()
+const form = reactive({ username: remembered?.username ?? '', password: remembered?.password ?? '' })
+const rememberCredentials = ref(remembered !== null)
 const fieldErrors = reactive({ username: '', password: '' })
 const serverError = ref('')
 const loading = ref(false)
@@ -19,10 +22,14 @@ const usernameInput = ref<{ focus: () => void } | null>(null)
 const passwordInput = ref<{ focus: () => void } | null>(null)
 const visibilityButton = ref<HTMLButtonElement | null>(null)
 
+watch(rememberCredentials, (enabled) => {
+  if (!enabled) clearRememberedLogin()
+})
+
 async function togglePasswordVisibility() {
   showPassword.value = !showPassword.value
   // Element Plus rebuilds part of the input when type flips between password/text; keep keyboard
-  // focus on the visibility toggle so the next Tab lands on the submit button.
+  // focus on the visibility toggle so the next Tab lands on the remember option.
   await nextTick()
   visibilityButton.value?.focus()
 }
@@ -65,6 +72,8 @@ async function submit() {
   let signedIn = false
   try {
     await session.login(username, form.password)
+    if (rememberCredentials.value) saveRememberedLogin(username, form.password)
+    else clearRememberedLogin()
     signedIn = true
   } catch (error) {
     // 401 from the login endpoint is shown inline; the shared client only broadcasts
@@ -200,6 +209,18 @@ onMounted(async () => {
               <p v-if="fieldErrors.password" id="login-password-error" class="field-error" role="alert">
                 {{ fieldErrors.password }}
               </p>
+            </div>
+
+            <div class="login-remember">
+              <el-checkbox
+                v-model="rememberCredentials"
+                class="login-remember__checkbox"
+                :disabled="loading"
+                data-testid="login-remember"
+              >
+                记住账号和密码
+              </el-checkbox>
+              <p class="login-remember__hint">仅保存在当前浏览器，下次自动填入；公用设备请勿勾选。</p>
             </div>
 
             <el-button

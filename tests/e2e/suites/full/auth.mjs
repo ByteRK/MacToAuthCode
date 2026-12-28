@@ -6,6 +6,8 @@ import {
 } from '../../lib/ui.mjs'
 import { openPage } from './common.mjs'
 
+const REMEMBERED_LOGIN_KEY = 'auth-platform:remembered-login'
+
 async function waitLoginPage(page) {
   await page.waitForURL((url) => new URL(url).pathname === '/login', { timeout: 12000 })
   await page.getByRole('heading', { level: 1, name: '登录' }).waitFor({ state: 'visible', timeout: 9000 })
@@ -260,5 +262,79 @@ export async function registerAuth(run, profile) {
       c.note(`${endpoints.length} 个当前管理 GET 全部 401 且不泄露数据（含新路径 records/log-archives、exports/assigned、exports/pid-remarks、imports/template）；POST imports/preview 与 imports 未登录 401；/healthz 200；设备接口未受管理鉴权影响`)
       await context.close()
     }, { severity: 'critical', area: 'states', planIds: ['AUTH-08'] })
+
+    await s.case('AUTH-09', '记住账号和密码：勾选登录后下次自动填入，取消勾选立即清除', async (c) => {
+      const { context, page } = await openPage(profile, { authed: false, path: '/login' })
+      c.bindPage(page)
+      await waitLoginPage(page)
+      const remember = page.getByRole('checkbox', { name: '记住账号和密码' })
+      c.equal(await remember.count(), 1, '登录页应提供可访问名称为「记住账号和密码」的复选框')
+      c.equal(await remember.isChecked(), false, '首次进入登录页时复选框应默认未勾选')
+      c.equal(
+        await page.evaluate((key) => localStorage.getItem(key), REMEMBERED_LOGIN_KEY),
+        null,
+        '未勾选时不应保存账号或密码',
+      )
+
+      await page.locator('[data-testid="login-remember"]').click()
+      c.equal(await remember.isChecked(), true, '点击后应勾选记住账号和密码')
+      await fillLogin(page, { password: WRONG_PASSWORD })
+      await page.locator('.login-form [role="alert"]').filter({ hasText: '用户名或密码错误' }).first().waitFor({ state: 'visible', timeout: 8000 })
+      c.equal(
+        await page.evaluate((key) => localStorage.getItem(key), REMEMBERED_LOGIN_KEY),
+        null,
+        '登录失败时不应写入账号或密码',
+      )
+
+      await fillLogin(page)
+      await page.waitForURL((url) => new URL(url).pathname !== '/login', { timeout: 12000 })
+      await waitForAppReady(page, { settleMs: 450 })
+      const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), REMEMBERED_LOGIN_KEY)
+      c.check(saved?.username === ADMIN_USER, '登录成功后应保存账号')
+      c.check(saved?.password === ADMIN_PASSWORD, '登录成功后应保存密码')
+
+      await page.locator('#app-sidebar button[aria-label="退出登录"]').first().click()
+      await waitLoginPage(page)
+      const returnedRemember = page.getByRole('checkbox', { name: '记住账号和密码' })
+      c.equal(await returnedRemember.isChecked(), true, '退出后再次进入登录页应保持勾选')
+      const returnedInputs = loginInputs(page)
+      c.check((await returnedInputs.username.inputValue()) === ADMIN_USER, '退出后应自动填入账号')
+      c.check((await returnedInputs.password.inputValue()) === ADMIN_PASSWORD, '退出后应自动填入密码')
+      c.equal(await returnedInputs.password.getAttribute('type'), 'password', '自动填入后密码仍应隐藏')
+      await c.screenshot(page, 'auth-09-login-autofilled', { area: 'states' })
+
+      const savedState = await context.storageState()
+      await context.close()
+      const nextSession = await openPage(profile, {
+        authed: false,
+        storageState: { ...savedState, cookies: [] },
+        path: '/login',
+      })
+      c.bindPage(nextSession.page)
+      await waitLoginPage(nextSession.page)
+      const nextRemember = nextSession.page.getByRole('checkbox', { name: '记住账号和密码' })
+      c.equal(await nextRemember.isChecked(), true, '新的浏览器会话应保持勾选')
+      const nextInputs = loginInputs(nextSession.page)
+      c.check((await nextInputs.username.inputValue()) === ADMIN_USER, '新的浏览器会话应自动填入账号')
+      c.check((await nextInputs.password.inputValue()) === ADMIN_PASSWORD, '新的浏览器会话应自动填入密码')
+
+      await nextSession.page.locator('[data-testid="login-remember"]').click()
+      c.equal(await nextRemember.isChecked(), false, '再次点击应取消勾选')
+      c.equal(
+        await nextSession.page.evaluate((key) => localStorage.getItem(key), REMEMBERED_LOGIN_KEY),
+        null,
+        '取消勾选后应立即清除已保存的账号和密码',
+      )
+      await fillLogin(nextSession.page)
+      await nextSession.page.waitForURL((url) => new URL(url).pathname !== '/login', { timeout: 12000 })
+      await waitForAppReady(nextSession.page, { settleMs: 450 })
+      await nextSession.page.locator('#app-sidebar button[aria-label="退出登录"]').first().click()
+      await waitLoginPage(nextSession.page)
+      c.equal(await nextSession.page.getByRole('checkbox', { name: '记住账号和密码' }).isChecked(), false, '取消勾选登录后再次进入不应再勾选')
+      c.equal(await loginInputs(nextSession.page).username.inputValue(), '', '取消勾选登录后再次进入不应自动填入账号')
+      c.equal(await loginInputs(nextSession.page).password.inputValue(), '', '取消勾选登录后再次进入不应自动填入密码')
+      await nextSession.context.close()
+      c.note('勾选后仅在登录成功时保存账号和密码，登录失败不写入；退出与新的浏览器会话自动填入；取消勾选立即清除，登录后再次进入保持空白。凭据仅保存在当前浏览器 localStorage。')
+    }, { severity: 'major', area: 'states', planIds: ['AUTH-09'] })
   }, { area: 'desktop' })
 }

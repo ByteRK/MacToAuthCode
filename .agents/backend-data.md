@@ -15,7 +15,7 @@
   - `yarn db:migrate`
   - `yarn db:restore <backup.db> --force`（先备份当前库、校验备份、原子替换、失败自动回滚；非空 WAL 无 `--force` 保护）
 - 迁移测试 `tests/db-migration.test.ts`（9 项）覆盖：事务失败回滚/重试、备份失败中止、checksum 篡改、fresh 链、无/错误 schema_meta、真实数据副本、CLI restore。任何迁移改动必须让整组通过。
-- 当前 Vitest 基线：**19 文件 / 97 用例**（`records-api` 14 项、`excel-import` 6 项；2026-12-28 全通过）。
+- 当前 Vitest 基线：**20 文件 / 100 用例**（`records-api` 14 项、`excel-import` 6 项、`remembered-login` 3 项；2026-12-28 全通过）。
 
 ## 2. 当前真实 `data/` 状态（重要）
 

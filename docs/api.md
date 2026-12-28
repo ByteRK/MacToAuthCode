@@ -327,7 +327,7 @@ ADB/Telnet 只接受 `pid` 是非空字符串；分配/复用仍走冻结设备�
 
 ```bash
 yarn typecheck
-yarn test                                   # 19 文件 / 97 用例；含 device-api / endpoint-contract / records-api(14) 等
+yarn test                                   # 20 文件 / 100 用例；含 device-api / endpoint-contract / records-api(14) / remembered-login(3) 等
 node scripts/verify-frozen-endpoints.mjs    # 基线 tests/fixtures/frozen-endpoint-baseline.json；结果写 artifacts/
 yarn build
 ```

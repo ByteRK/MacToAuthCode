@@ -56,7 +56,7 @@ export async function registerA11y(run, profile) {
       await context.close()
     }, { severity: 'critical', area: 'states', planIds: ['A11Y-01'] })
 
-    await s.case('A11Y-02', '登录页纯键盘：初始焦点用户名 → Tab 密码 → Tab 显示密码（Space 切换）→ Tab 登录按钮；各步焦点可见；在密码框按 Enter 完成登录', async (c) => {
+    await s.case('A11Y-02', '登录页纯键盘：初始焦点用户名 → Tab 密码 → Tab 显示密码（Space 切换）→ Tab 记住账号 → Tab 登录按钮；各步焦点可见；在密码框按 Enter 完成登录', async (c) => {
       const { context, page } = await openPage(profile, { authed: false, path: '/login' })
       c.bindPage(page)
       await page.waitForTimeout(350)
@@ -91,6 +91,13 @@ export async function registerA11y(run, profile) {
       c.equal(await page.locator('button[aria-label="隐藏密码"]').count(), 1, '切换后按钮 aria-label 应为「隐藏密码」')
       await page.keyboard.press('Tab')
       await page.waitForTimeout(120)
+      ;({ info, ind } = await snap('remember'))
+      c.equal(info.tag, 'input', 'Tab 应到记住账号和密码复选框')
+      c.equal(info.type, 'checkbox', '记住选项应为复选框')
+      c.equal(info.name, '记住账号和密码', '记住选项应有可访问名称')
+      c.check(ind.ok, `记住账号复选框应有可见焦点环：${JSON.stringify(ind)}`)
+      await page.keyboard.press('Tab')
+      await page.waitForTimeout(120)
       ;({ info, ind } = await snap('submit'))
       c.equal(info.tag, 'button', 'Tab 应到登录按钮')
       c.includes(info.name, '登录', '焦点应在「登录」提交按钮')
@@ -98,16 +105,17 @@ export async function registerA11y(run, profile) {
       // Shift+Tab back to password and submit with Enter.
       await page.keyboard.press('Shift+Tab')
       await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Shift+Tab')
       await page.waitForTimeout(130)
       const back = await activeElementInfo(page)
-      c.equal(back.tag, 'input', 'Shift+Tab×2 应回到密码输入框')
-      c.equal(back.name, '密码', 'Shift+Tab×2 后焦点应为密码框')
+      c.equal(back.tag, 'input', 'Shift+Tab×3 应回到密码输入框')
+      c.equal(back.name, '密码', 'Shift+Tab×3 后焦点应为密码框')
       await page.keyboard.press('Enter')
       await page.waitForURL((url) => new URL(url).pathname !== '/login', { timeout: 12000 })
       await page.getByRole('heading', { level: 1, name: '运行总览' }).waitFor({ state: 'visible', timeout: 10000 })
       c.equal(new URL(page.url()).pathname, '/', '密码框 Enter 应完成登录并进入总览')
       c.evidence('tabTrace', steps)
-      c.note(`登录页纯键盘：初始聚焦账号 → Tab 密码 → Tab 显示密码(Space→type=text) → Tab 登录按钮；各步焦点可见（${steps.map((x) => x.indicator).join('/')}）；Shift+Tab×2 + Enter 成功登录`)
+      c.note(`登录页纯键盘：初始聚焦账号 → Tab 密码 → Tab 显示密码(Space→type=text) → Tab 记住账号 → Tab 登录按钮；各步焦点可见（${steps.map((x) => x.indicator).join('/')}）；Shift+Tab×3 + Enter 成功登录`)
       await context.close()
     }, { severity: 'critical', area: 'states', planIds: ['A11Y-02'] })
 

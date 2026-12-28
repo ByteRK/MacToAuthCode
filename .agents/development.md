@@ -12,7 +12,7 @@
 |---|---|
 | 开发（先构建 Web，再 watch 服务端） | `yarn dev` |
 | 类型检查（Web + Server） | `yarn typecheck` |
-| 全量 Vitest | `yarn test`（当前 **19 文件 / 97 用例**，`records-api` 14 项、`excel-import` 6 项） |
+| 全量 Vitest | `yarn test`（当前 **20 文件 / 100 用例**，`records-api` 14 项、`excel-import` 6 项、`remembered-login` 3 项） |
 | 构建（typecheck + Web + Server） | `yarn build`（2.1.0：E2E 构建 `dist/public` 01:28:10、`dist/server` 01:28:11；01:36 打包时同源码重建） |
 | 仅 Web / 仅 Server | `yarn build:web` / `yarn build:server` |
 | 运行构建产物 | `yarn start`（`node --experimental-sqlite dist/server/main.js`） |
@@ -28,8 +28,8 @@
 ## 2. Vitest 测试地图
 
 - 既有回归（11 文件 45 项）：设备接口/契约、管理 API、Excel 导入（6 项，含导入环境）、PID、备注、生产计数、ADB、Telnet、归档、配置、时间。
-- 新增/扩展（8 文件 52 项）：`db-migration` 9、`import-batch` 7、`records-api` **14**、`endpoint-contract` 7、`record-config` 4、`merge-records` 4、`auth-redirect` 2、`design-system` 5。
-- 共 **19 文件 / 97 项**；本地有真实 `data/` 时 97 全通过（2026-12-28 复跑；`yarn typecheck` 通过，`yarn build` 通过，冻结脚本 `ok:true`）。**干净克隆/CI 没有 `data/`**：`db-migration` 真实数据副本与 `records-api` 真实归档两项用 `it.skipIf` 自动跳过 → **95 passed + 2 skipped**（退出码 0）；可用 `AUTH_TEST_DATA_DIR` 指向只读旧快照。不要删这两个跳过保护，也不要把 live `data/` 提交进仓库。测试代码改动同样属于产品变更，需认真审查。
+- 新增/扩展（9 文件 55 项）：`db-migration` 9、`import-batch` 7、`records-api` **14**、`endpoint-contract` 7、`record-config` 4、`merge-records` 4、`auth-redirect` 2、`design-system` 5、`remembered-login` 3。
+- 共 **20 文件 / 100 项**；本地有真实 `data/` 时 100 全通过（2026-12-28 复跑；`yarn typecheck` 通过，`yarn build` 通过，冻结脚本 `ok:true`）。**干净克隆/CI 没有 `data/`**：`db-migration` 真实数据副本与 `records-api` 真实归档两项用 `it.skipIf` 自动跳过 → **98 passed + 2 skipped**（退出码 0）；可用 `AUTH_TEST_DATA_DIR` 指向只读旧快照。不要删这两个跳过保护，也不要把 live `data/` 提交进仓库。测试代码改动同样属于产品变更，需认真审查。
 - `records-api.test.ts` 新增/强化的守卫：9 条旧端点登录后 **404**（未登录访问 `/api/admin/*` 仍先 401，包括已移除路径；独立包冒烟已验证）；`page_size` 与单数 `action` 被忽略；imports 只认 camelCase、`fileName` 缺省回退上传文件名、`batchKey` 隔离、snake_case 忽略、`environment` 后缀与非法值 400；`records/log-archives`、`exports/assigned`、`exports/pid-remarks`、`imports/template`。
 - 运行单个文件：`node ./node_modules/vitest/vitest.mjs run tests/<name>.test.ts`。
 - **不要**为了让测试通过而删断言/放宽校验；先判断是产品缺陷、测试假设还是数据状态变化（如真实库迁移后被使用，见 [pitfalls.md](pitfalls.md)）。
@@ -48,9 +48,9 @@
   `tests/e2e/lib/fixtures.mjs` 的 `LEGACY_DATA_DIR = process.env.QA_LEGACY_DATA_DIR ? resolve(env) : resolve(ROOT,'data')`；各 Profile 复制基线源的 `auth-platform.db*`（含 `-wal`/`-shm` 若存在）与 `audit-archives/` 到 `.qa/tmp/<runId>/<profile>/data`，由应用首次打开自动迁移。基线源只读，`DATA-01` 校验其 sha256 前后一致；`ENV-02` 校验旧基线计数。**不设置 `QA_LEGACY_DATA_DIR` 会回退 live `data/` 并在 `ENV-02` 失败（不是产品回归）**。
 - 运行：`node tests/e2e/run.mjs --suite=full --port=18081 [--keep] [--only=auth,alloc,...] [--report=artifacts/other.json]`；`--only` 仅调试，最终验收跑完整 full；`--suite=all` 是 full 别名。
 - **baseline 套件已退役**：`--suite=baseline` 输出退役提示并以退出码 2 结束；`tests/e2e/suites/baseline.mjs` 已删除；`artifacts/e2e-baseline-report.json` 仅历史留档。不要再恢复它或引用旧 18080 基线验收。
-- 结果：**第 4 轮（2.1.0 构建 01:28 + 新端点 + `QA_LEGACY_DATA_DIR` 基线源）79/79 PASS，0 FAIL，0 SKIP，0 defects，1 warning（A11Y-09 触控提示，非阻断）**；runId `full-20261224-012818`，01:28:18–01:35:25（426.3s）；axe 5 页 0 违规（incomplete 1/2/4/3/0）；90 张截图（desktop 39/mobile 10/states 41）；报告 `artifacts/e2e-report.json`（= `e2e-round4-report.json`）；基线源 sha 前后未变（`d5887757…`/`4cb5e4df…`）。历史三轮（v2.0.4，00:19 构建）：**79/79 PASS**；三轮 54→77→79；见 `docs/page-redesign/04-使用测试报告.md` §4.5（历史 §4.1–§4.4 保持不变）。D-15 已包含在 2.1.0 构建内并由第 4 轮全量通过，**“D-15 后未重跑全量 E2E”旧 caveat 已消除**。
+- 最近结果（2026-12-28 15:34–15:41，`dist` 15:34:16/15:34:18，含“记住账号和密码”）：**80/80 PASS，0 FAIL，0 SKIP，0 defects，1 warning（A11Y-09 触控提示，非阻断）**；runId `full-20261228-153420`，15:34:20–15:41:29（428.993s）；axe 5 页 0 违规；91 张截图；报告 `artifacts/e2e-report.json`；AUTH 9（含 `AUTH-09`）、A11Y 10（`A11Y-02` 已含记住账号复选框）、其余套件同第 4 轮。基线源 sha 前后未变、`originalDataTouched=false`。历史：第 4 轮（2026-12-24 01:28 构建）**79/79 PASS**，report `e2e-round4-report.json`；v2.0.4 三轮 54→77→79；见 `docs/page-redesign/04-使用测试报告.md` §4.5。D-15 已包含在 2.1.0 构建内并由全量通过。
 - 选择器约定：抽屉用 `.app-drawer.open, .el-drawer.open` 或 `:visible`（关闭的 EP 抽屉仍留在 DOM）；对话框用 `.app-dialog:visible`；移动卡片 `.record-card`；不要用裸 `.app-drawer`。详见 `tests/e2e/README.md` 与 `PLAN.md`。
-- `.qa/README.md` 有依赖安装、端口/现场清理与常见问题（其中 18080 基线属历史）；`tests/e2e/PLAN.md` 是用例矩阵、v2.4 旧接口清理与第 4 轮记录。
+- `.qa/README.md` 有依赖安装、端口/现场清理与常见问题（其中 18080 基线属历史）；`tests/e2e/PLAN.md` 是用例矩阵、v2.4 旧接口清理、第 4 轮与 v2.6 登录记忆回归记录。
 
 ## 4. 表单对齐几何回归（D-15）
 

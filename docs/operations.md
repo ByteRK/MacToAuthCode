@@ -191,7 +191,7 @@ yarn db:status --data-dir <dataDir>
 ### 6.2 自动构建与发布（`.github/workflows/build-on-tag.yml`）
 
 - 触发：推送**任意 tag**（`on.push.tags: ["*"]`）；`permissions: contents: write`。
-- 构建矩阵：`windows-2025`（windows-x64，zip）、`ubuntu-latest`（linux-x64，tar.gz）、`macos-15-intel`（macos-x64，tar.gz）；Node 22 + Yarn 缓存；`yarn install --frozen-lockfile` → `yarn test`（CI 干净克隆无 `data/`：95 passed + 2 skipped；本地含 `data/`：19 文件 / 97 用例）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 必须存在且 ≥1,000 字节）→ 归档为 `AuthCodePlatform-<tag>-<artifact>.(zip|tar.gz)` → 上传 workflow artifact。**macOS 为何用 Intel runner**：GitHub 托管 `macos-latest`/arm64 runner 容量紧张，排队 15 分钟未启动会被取消（2026-12 实测连续 3 次）；因此选用支持到 2027-08 的 `macos-15-intel` 构建 macOS x64 包，Apple Silicon 通过 Rosetta 2 运行。不要改回 `macos-latest` 除非确认 arm64 容量恢复且需要原生包。
+- 构建矩阵：`windows-2025`（windows-x64，zip）、`ubuntu-latest`（linux-x64，tar.gz）、`macos-15-intel`（macos-x64，tar.gz）；Node 22 + Yarn 缓存；`yarn install --frozen-lockfile` → `yarn test`（CI 干净克隆无 `data/`：98 passed + 2 skipped；本地含 `data/`：20 文件 / 100 用例）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 必须存在且 ≥1,000 字节）→ 归档为 `AuthCodePlatform-<tag>-<artifact>.(zip|tar.gz)` → 上传 workflow artifact。**macOS 为何用 Intel runner**：GitHub 托管 `macos-latest`/arm64 runner 容量紧张，排队 15 分钟未启动会被取消（2026-12 实测连续 3 次）；因此选用支持到 2027-08 的 `macos-15-intel` 构建 macOS x64 包，Apple Silicon 通过 Rosetta 2 运行。不要改回 `macos-latest` 除非确认 arm64 容量恢复且需要原生包。
 - `release` job 下载全部 artifact，用 `gh release create` 或 `gh release upload --clobber` 创建/更新 Release 并附带资产。
 - 标签发布前提：`package.json` 版本已更新并提交、全量测试通过、仓库处于可构建状态；构建是 `yarn test`（不含 E2E）加独立打包。`v1.1.x` 及更早标签属于重构前历史序列。
 

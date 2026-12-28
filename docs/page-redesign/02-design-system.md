@@ -7,6 +7,7 @@
 > 规范基线：`web/styles/*`、`web/components/*`、`web/layouts/AppLayout.vue`、`shared/record-config.ts`；**终稿快照 2026-12-24 00:27（Asia/Shanghai）**（代码/对比度复审 23:59；QA 终轮 build 00:19:37/00:19:39、报告 00:26:57；见 §11 复审记录）
 > 证据边界：本稿数值均取自仓库代码与 Design Tokens；对比度由 Node 按 WCAG 2.x 相对亮度公式计算并保留两位小数。**截图/E2E/axe 已由 QA 终轮产出**：`artifacts/e2e-report.json`（79/79）、`artifacts/screenshots/`（90 张：desktop 39 / mobile 10 / states 41）、`artifacts/a11y/*.json`（5 页 violations 0）；详见 §11 与 `04`。本稿不替代 QA 报告。
 > 引用规则：只引用本次实际打开的 `apple-design` 技能文件（见附录 A）；没有 HIG 依据的规则明确标注「设计判断」或「取舍」。
+> **后续变更（2026-12-28）**：登录页按用户明确需求新增“记住账号和密码”复选框；勾选且成功登录后，账号与密码保存在当前浏览器 `localStorage` 并下次自动填入，取消勾选立即清除。下文密码控件“永不预填密码”对操作密码等场景仍有效，但不再约束该显式勾选的登录便利选项；当前规则见 [../../.agents/frontend.md](../../.agents/frontend.md)，验证见 E2E `AUTH-09`/`A11Y-02`。
 
 ## 目录
 

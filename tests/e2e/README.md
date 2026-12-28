@@ -2,7 +2,7 @@
 
 真实 Chrome（系统安装的 Chrome，headless）上的端到端验收测试。**计划与完整用例矩阵见 [PLAN.md](PLAN.md)**；环境安装与基线记录见 **[.qa/README.md](../../.qa/README.md)**。
 
-> **最终回归结果（2026-12-24 01:28 第 4 轮，v2.1.0 构建：`dist/public` 01:28:10 / `dist/server` 01:28:11）：`79/79 PASS，0 FAIL，0 SKIP，0 defects，1 条观察 warning`**；axe 5 页 0 violations；旧基线数据源（`QA_LEGACY_DATA_DIR=.qa/tmp/e2e-baseline-source`）2 文件 sha256 未变（`originalDataTouched=false`），live `data/` 未参与；详见 `artifacts/e2e-report.json`、`artifacts/e2e-round4-report.json`、90 张截图、`artifacts/a11y/*.json`、`--keep` 现场 `.qa/tmp/full-20261224-012818/`、日志 `.qa/logs/full-round4-console.log`。历史报告 `e2e-round{1,2,3}-report.json` 留档。
+> **最新回归结果（2026-12-28 15:34 第 5 轮，v2.1.0 构建：`dist/public` 15:34:16 / `dist/server` 15:34:18，含“记住账号和密码”）：`80/80 PASS，0 FAIL，0 SKIP，0 defects，1 条观察 warning（A11Y-09）`**；axe 5 页 0 violations；旧基线数据源（`QA_LEGACY_DATA_DIR=.qa/tmp/e2e-baseline-source`）sha256 未变（`originalDataTouched=false`），live `data/` 未参与；runId `full-20261228-153420`（15:34:20–15:41:29），详见 `artifacts/e2e-report.json`、91 张截图、`artifacts/a11y/*.json`。历史第 4 轮 79/79 报告 `artifacts/e2e-round4-report.json`、截图/现场与 `e2e-round{1,2,3}-report.json` 留档。
 >
 > **2026-12-24 旧管理接口清理（已完成）**：E2E 全量切到新端点（`POST /api/admin/imports/preview`、`POST /api/admin/imports`、`GET /api/admin/imports/template`、`GET /api/admin/exports/assigned`、`GET /api/admin/exports/pid-remarks`、`GET /api/admin/records/log-archives`）；已删除的旧兼容端点不再出现在 E2E 中（0 调用/0 代码残留）。旧构建 `baseline` 套件已**退役删除**（`--suite=baseline` 退出码 2）。完整 E2E 的旧库基线由 **`QA_LEGACY_DATA_DIR`** 提供（未设置时默认仓库 `data/`，但当前 live `data/` 已迁移 v3 且被业务使用，不能作旧基线）；基线源由 `data/backups/pre-migration-v2-20261223-163155.db` + `data/audit-archives/` 重建。
 
@@ -51,7 +51,7 @@ node tests/e2e/run.mjs --suite=full --report=artifacts/other.json
 run.mjs                    入口：--suite=full|all（baseline 已退役）；--port/--keep/--only/--report
 suites/full.mjs            完整 E2E 编排：ENV 前置 → legacy-read → import-write → auth-errors → CLEANUP → 报告
 suites/full/common.mjs     登录态复用(per-server)、openPage、主题亮度/对比度、焦点指示检测
-suites/full/auth.mjs       AUTH-01..08
+suites/full/auth.mjs       AUTH-01..09（含记住账号和密码、本地凭据自动填入/清除）
 suites/full/layout.mjs     LAYOUT-01..08（244px 侧栏 / ≤1024 抽屉 / ≤768 卡片 / 断点 / 视口切换 / 四表无内部横滚）
 suites/full/allocations.mjs ALLOC-01..12（列表/搜索/空态/筛选/排序/分页/选择导出/详情/导出当前/自动刷新/移动）
 suites/full/logs-common.mjs 日志断言工具（动作标签、oracle 行校验、动作切换）

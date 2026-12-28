@@ -53,7 +53,7 @@
 ```bash
 # 任何代码改动
 yarn typecheck
-yarn test            # 当前 19 文件 / 97 用例（records-api 14、excel-import 6）
+yarn test            # 当前 20 文件 / 100 用例（records-api 14、excel-import 6、remembered-login 3）
 
 # 前端/样式改动（另需视觉或 E2E 回归）
 yarn build:web
@@ -62,7 +62,7 @@ node scripts/verify-form-alignment.mjs
 
 # 后端/接口/迁移改动
 node scripts/verify-frozen-endpoints.mjs
-yarn build           # 2.1.0：E2E 构建 01:28（dist/server 01:28:11、dist/public 01:28:10）；打包复跑 01:36 重建同源码 dist
+yarn build           # 2.1.0：2026-12-28 15:34 重建 dist（含登录“记住账号和密码”；更早 01:28/01:36 构建见 docs）
 node tests/e2e/run.mjs --suite=full --port=18081   # 先设置 QA_LEGACY_DATA_DIR，见下
 
 # 仅文档/`.agents`/README 改动
@@ -71,7 +71,7 @@ node tests/e2e/run.mjs --suite=full --port=18081   # 先设置 QA_LEGACY_DATA_DI
 
 - **E2E 基线（必读）**：完整 E2E 固定期望旧库基线（297 授权码/206 可用/91 已分配、31 审计、22 imported、logs 11、归档 2310、2 legacy 批次）；当前 live `data/` 已迁移且被业务使用，**不能直接用**。先把 `data/backups/pre-migration-v2-20261223-163155.db` 复制为 `.qa/tmp/e2e-baseline-source/auth-platform.db`、并把 `data/audit-archives/`（至少 `audit-2026-08.db`）复制到其下 `audit-archives/`，再 `$env:QA_LEGACY_DATA_DIR = (Resolve-Path .qa/tmp/e2e-baseline-source).Path`；基线源只读、不要用应用预先打开。`tests/e2e/lib/fixtures.mjs` 读取该环境变量并在各 Profile 复制后由应用自动迁移。
 - **baseline 套件已退役**：`--suite=baseline` 退出码 2；只保留 `--suite=full`（`--all` 为别名）与历史报告。E2E 依赖真实 Chrome 与 `.qa/` 中的 `playwright-core`/`axe-core`；`.qa/` 已忽略，不要提交。
-- 当前基线（2026-12-28 复跑）：`yarn test` = **19 文件 / 97 用例**（本地含 `data/`；`records-api` 14 项、`excel-import` 6 项）；干净克隆/CI 无 `data/` 时按两个 `it.skipIf` 跳过后为 **95 passed + 2 skipped**（不要移除跳过保护；可用 `AUTH_TEST_DATA_DIR` 指向只读快照）。`yarn typecheck`、`yarn build`（2026-12-28 重建 `dist/public` 与 `dist/server`）与冻结接口 `ok:true`（2026-12-28 复跑）通过；**导入环境选择**（默认正式环境，测试/开发在最终 PID 追加 `_test`/`_dev`）已通过 Vitest 与隔离实例浏览器实测（prod/test/dev 最终 PID `envprod`/`abcdefg_test`/`hijklmn_dev`），现有导入 E2E `--only=import` 13/13 与表单对齐回归通过。**E2E 第 4 轮全量 = 79/79 PASS，0 FAIL/SKIP，0 defects，1 warning（A11Y-09 触控提示，非阻断）**（2.1.0 构建 01:28 + 只读基线源；runId `full-20261224-012818`，01:28:18–01:35:25；axe 5 页 0 violations；90 张截图；报告 `artifacts/e2e-report.json`）为功能变更前的历史记录，本次新增环境选择后尚未重跑完整全量 E2E；D-15 已包含在 2.1.0 构建中并由第 4 轮全量通过；历史三轮 54/77/79 与 00:19 构建的 79/79 仅作沿革保留在 [docs/page-redesign/04-使用测试报告.md](docs/page-redesign/04-使用测试报告.md) §4.5 与 [docs/development.md](docs/development.md)。
+- 当前基线（2026-12-28 复跑）：`yarn test` = **20 文件 / 100 用例**（本地含 `data/`；`records-api` 14 项、`excel-import` 6 项、`remembered-login` 3 项）；干净克隆/CI 无 `data/` 时按两个 `it.skipIf` 跳过后为 **98 passed + 2 skipped**（不要移除跳过保护；可用 `AUTH_TEST_DATA_DIR` 指向只读快照）。`yarn typecheck`、`yarn build`（2026-12-28 15:34 重建 `dist/public` 与 `dist/server`）与冻结接口 `ok:true`（2026-12-28 复跑）通过；登录页“记住账号和密码”已通过 `remembered-login` 单测与真实浏览器 E2E（`AUTH-09`/`A11Y-02`），账号密码仅在勾选且登录成功后保存在当前浏览器 `localStorage`。**完整 E2E 当前结果 = 80/80 PASS，0 FAIL/SKIP，0 defects，1 warning（A11Y-09 触控提示，非阻断）**（runId `full-20261228-153420`，15:34:20–15:41:29，报告 `artifacts/e2e-report.json`；第 4 轮 79/79 与历史三轮 54/77/79 仅作沿革保留在 [docs/development.md](docs/development.md) 与 [docs/page-redesign/04-使用测试报告.md](docs/page-redesign/04-使用测试报告.md)）。
 - **部署指引与打包状态**：改发行包/部署相关后核对 `deploy/DEPLOYMENT.md` 存在且非空、`yarn package:standalone` 后 `release/AuthCodePlatform/DEPLOYMENT.md` 存在（与 `public/`、`deploy/`、`config.example.json` 同级）；tag workflow 会再次校验（<1,000 字节即失败）。**2026-12-24 01:36 已在 Windows 本机打包成功并冒烟**（包根 `DEPLOYMENT.md` 11,206 B；单文件 exe `/healthz` 200、`/login` 200、管理员登录 200；带 Cookie 旧路径全 404、未登录旧路径 401）；CI 构建矩阵为 Windows x64 / Linux x64 / **macOS x64**（macOS 使用 `macos-15-intel`，因 GitHub arm64 runner 容量紧张排队 15 分钟会取消；Apple Silicon 通过 Rosetta 2 运行）。打包时重建 `dist/` 为 01:36（同源码），E2E 报告仍是 01:28 构建，结论不变。
 
 ## 4. 目录速查

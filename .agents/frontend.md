@@ -33,6 +33,7 @@
 - 视图**禁止直接 `fetch` / 拼 `/api/...` 字符串**；统一调用 `web/api/*` 领域适配器（`authApi/dashboardApi/pidsApi/codesApi/countersApi/importApi/recordsApi/hardwareApi/exportsApi`）。
 - `client.ts` 归一错误为 `ApiError`（`status`、`code`、`message`、`details`）；字符串 JSON body 自动带 `Content-Type: application/json`（不要破坏）；非 FormData/URLSearchParams/Blob 之外的下载与 401 逻辑集中处理。
 - 401（除 login/session/logout 外受保护请求）→ 全局 `auth:expired` → 清会话、Toast「登录已失效，请重新登录」、`/login?redirect=当前页`；重登回原页。登录失败只做 inline `role=alert`，不弹全局 Toast。
+- 登录页“记住账号和密码”：仅在用户显式勾选且登录成功后，把管理员账号和密码写入当前浏览器 `localStorage`（键 `auth-platform:remembered-login`），下次进入登录页自动填入并回显勾选；登录失败不写入，取消勾选立即清除。实现集中在 `web/utils/rememberedLogin.ts`，禁止把凭据写入 Cookie、URL、日志或其它表单；操作密码仍不得预填。该本地便利选项已在登录页提示“公用设备请勿勾选”，守卫为 `tests/remembered-login.test.ts`、E2E `AUTH-09` 与 `A11Y-02`。
 - 会话与权限：`stores/session.ts`、`router.ts` 守卫、`navigation.ts` 权限过滤；登录后跳转只允许站内路径（`utils/authRedirect.ts` 校验，拒绝 `//`、`/\`、登录循环；sessionStorage 记住被拦截的站内深链，登录成功/退出时清除）。
 - 视图禁止 `ElMessage` / `ElMessageBox` / 原生 `confirm/alert`；统一使用 `useToast`、`ConfirmDialog`、`AppDialog`、`AppDrawer`。
 - **没有旧后端 404 回退（v2.1.0 起）**：`recordsApi` / `importApi` 直接请求当前路径，404 按普通 `ApiError` 走错误态；核心列表不再回退 `/api/admin/allocations`、`/logs`、`/export/*`，`schema()` 不再 404 回退本地配置，`listBatches` 不再 404 返回空列表，`importApi.commit` 不再为旧后端补默认字段，`legacyLogToRecord` 已删除。

@@ -37,9 +37,9 @@ web/
   layouts/AppLayout.vue    壳、导航、移动抽屉、焦点/滚动锁
   composables/             useAutoRefresh、useToast、useMediaQuery
   stores/session.ts        会话/权限元数据
-  utils/                   time、mergeRecords、authRedirect
+  utils/                   time、mergeRecords、authRedirect、rememberedLogin
   router.ts/navigation.ts  路由与导航（标题/权限/图标键统一）
-tests/                     Vitest 19 文件 / 97 用例（单测/接口/迁移/聚合）+ tests/e2e 真实浏览器 E2E
+tests/                     Vitest 20 文件 / 100 用例（单测/接口/迁移/聚合）+ tests/e2e 真实浏览器 E2E
 scripts/                   冻结接口比对、表单对齐几何检查、文档链接检查
 deploy/                    Windows/Linux 服务模板 + DEPLOYMENT.md（最终用户部署指引，随发行包根目录）
 ```
@@ -69,7 +69,7 @@ deploy/                    Windows/Linux 服务模板 + DEPLOYMENT.md（最终�
 3. **操作记录查询**：`RecordService.logs` = `audit_logs`（非 imported 审计）UNION 每批次一行摘要；筛选/排序/分页/总数在 SQL 完成；归档走只读归档库并聚合历史 imported。
 4. **归档**：`AuditArchiveService` 启动检查 + 24h 定时；按月复制到 `data/audit-archives/audit-YYYY-MM.db`，校验完整后删除主库旧日志。
 5. **迁移**：`Database` 打开时 `runMigrations`：检测版本 → 备份 → 事务应用 → 台账/日志；重复/失败/恢复见 [backend-data.md](backend-data.md)。
-6. **测试/E2E**：Vitest（19 文件 / 97 用例）覆盖纯规则/接口/迁移/聚合；`tests/e2e/` 真实 Chrome 验页面/键盘/主题/异常，必须设置 `QA_LEGACY_DATA_DIR` 指向只读旧基线源（baseline 套件已退役）；见 [development.md](development.md)。
+6. **测试/E2E**：Vitest（20 文件 / 100 用例）覆盖纯规则/接口/迁移/聚合；`tests/e2e/` 真实 Chrome 验页面/键盘/主题/异常，必须设置 `QA_LEGACY_DATA_DIR` 指向只读旧基线源（baseline 套件已退役）；见 [development.md](development.md)。
 
 ## 新增代码放哪里（默认约定）
 

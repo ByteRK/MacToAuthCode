@@ -317,6 +317,25 @@
   outline-offset: -2px;
 }
 
+.login-remember {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: calc(var(--space-1) * -1);
+}
+
+.login-remember__checkbox.el-checkbox {
+  justify-self: start;
+  height: auto;
+  min-height: var(--control-h);
+}
+
+.login-remember__hint {
+  padding-left: 22px;
+  color: var(--ink-tertiary);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
 .login-submit.el-button {
   width: 100%;
   min-height: var(--control-h-lg);

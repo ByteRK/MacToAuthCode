@@ -1,8 +1,10 @@
-# 浏览器端到端测试计划（E2E Test Plan）v2.5 · 旧管理接口清理后最终回归通过
+# 浏览器端到端测试计划（E2E Test Plan）v2.6 · 记住账号密码回归通过
 
-> 状态：**第 4 轮（旧管理接口清理后）最终回归通过**——2026-12-24 01:28 构建（v2.1.0：`dist/public` 01:28:10、`dist/server` 01:28:11；`--keep`）：**79/79 PASS，0 FAIL，0 SKIP，0 defects，1 条观察 warning；axe 5 页 0 violations；基线数据源 `.qa/tmp/e2e-baseline-source` 2 文件 sha256 未变（originalDataTouched=false）**。详见 §8。
+> 状态：**2026-12-28 登录“记住账号和密码”回归通过**——15:34 构建（v2.1.0：`dist/public` 15:34:16、`dist/server` 15:34:18）：**80/80 PASS，0 FAIL，0 SKIP，0 defects，1 条观察 warning（A11Y-09）；axe 5 页 0 violations；基线数据源 `.qa/tmp/e2e-baseline-source` sha256 未变（originalDataTouched=false）**。详见 §8。
 >
 > 本轮 E2E 已全量切换到新端点（`/api/admin/imports/preview|imports|imports/template`、`/api/admin/exports/assigned|pid-remarks`、`/api/admin/records/log-archives`），旧兼容端点 0 残留/0 调用；已退役并删除 `baseline` 套件；旧库基线改由 **`QA_LEGACY_DATA_DIR`** 提供（当前 live `data/` 已迁移 v3 且被业务使用，不作基线）。
+>
+> **2026-12-28 后续变更**：登录页新增“记住账号和密码”复选框（`AUTH-09`），勾选并成功登录后在本浏览器 `localStorage` 保存账号与密码，退出/新会话自动填入，取消勾选立即清除；`A11Y-02` 键盘顺序更新为“密码显隐 → 记住账号复选框 → 登录按钮”。本次相关验证记录见 §8。
 >
 > **2026-12-24 01:25 起**：旧兼容端点（`/api/admin/allocations`、`/api/admin/logs`、`/api/admin/log-archives`、`/api/admin/export/template|assigned|logs`、旧单数 `/api/admin/import/preview|import`、`/api/admin/pids/remarks/export`）已从 API 方案中移除（认证后 404；E2E 不再调用）。新路径见 §3.2/§5。**旧构建 `baseline` 套件已随旧接口移除而退役**（`tests/e2e/suites/baseline.mjs` 已删除；`--suite=baseline` 报错；历史 12/12 结果仅留档）。
 > 负责人：QA（Agent `qa` / shared task `task-2`）
@@ -130,7 +132,7 @@ node tests/e2e/run.mjs --suite=full --keep                           # 保留 .q
 
 - **壳/导航**：`#app-sidebar` 桌面 `position:fixed` 宽 **244px**；`<main id="main-content" tabindex="-1">`；`.skip-link[href="#main-content"]` 文案「跳到主要内容」；移动断点 `max-width:1024px`：`.mobile-topbar`（54px）内 `button[aria-label="打开导航"]`，离屏侧栏 + `.sidebar-scrim`，`.app-shell.nav-open`，`#app-sidebar[inert]`（`nav-open` 时 `mainInert`，Tab 在侧栏内循环）；关闭按钮 `aria-label="关闭导航"`；Esc/遮罩/点导航项关闭；`closeNav(true)` 焦点回菜单；body overflow 锁。侧栏 3 组 9 项，**最终文案（23:56 统一）**：运行总览 / 生产计数 / PID 清单 / **授权码管理** / 批量导入 / **ADB 授权写入** / **Telnet 授权写入** / 分配记录 / 操作记录；`.nav-link.active[aria-current=page]`。`document.title = "<meta.title> · 授权码平台"`。
 - **页面 h1**：运行总览 / 生产计数 / PID 清单 / 授权码管理 / 批量导入 / ADB 授权写入 / Telnet 授权写入 / 分配记录 / 操作记录；未知路由 AppShell 内 `.not-found-card`（StatePanel「页面不存在」/说明/「返回总览」→ `/`），**不重定向**，`title=页面不存在 · 授权码平台`（无 h1；StatePanel 用 `<strong>`）。
-- **登录/鉴权**：`/login` 极简品牌+表单（`main.login-page`、`form[data-testid=login-form]`、h1「登录」、`input[autocomplete=username]`、`input[autocomplete=current-password]`、`[data-testid=login-submit]` 文案「登录」、显示/隐藏密码按钮 `aria-label=显示密码/隐藏密码`、`[data-testid=login-error][role=alert][aria-live=assertive]`、`.field-error[role=alert]`、输入 `aria-invalid/aria-describedby`）；无 skip-link；加载聚焦用户名；空提交 inline 校验；401 错误 inline **无 Toast**；成功回 `redirect` 或 `/`（`//` 协议相对被拒回 `/`）；守卫未登录 → `/login?redirect=<fullPath>`（`/` 不带）；已登录访问 `/login` → `/`；退出按钮 `#app-sidebar button[aria-label="退出登录"]` → `/login`；受保护 API 401 → `auth:expired` → Toast warning「登录已失效，请重新登录」+ `/login?redirect=<current.fullPath>`。
+- **登录/鉴权**：`/login` 极简品牌+表单（`main.login-page`、`form[data-testid=login-form]`、h1「登录」、`input[autocomplete=username]`、`input[autocomplete=current-password]`、`[data-testid=login-submit]` 文案「登录」、显示/隐藏密码按钮 `aria-label=显示密码/隐藏密码`、`[data-testid=login-error][role=alert][aria-live=assertive]`、`.field-error[role=alert]`、输入 `aria-invalid/aria-describedby`）；无 skip-link；加载聚焦用户名；空提交 inline 校验；401 错误 inline **无 Toast**；成功回 `redirect` 或 `/`（`//` 协议相对被拒回 `/`）；守卫未登录 → `/login?redirect=<fullPath>`（`/` 不带）；已登录访问 `/login` → `/`；退出按钮 `#app-sidebar button[aria-label="退出登录"]` → `/login`；受保护 API 401 → `auth:expired` → Toast warning「登录已失效，请重新登录」+ `/login?redirect=<current.fullPath>`。**记住账号和密码**：`[data-testid=login-remember]` 是可访问名称为「记住账号和密码」的复选框，下方提示仅保存在当前浏览器；凭据存 `localStorage['auth-platform:remembered-login']`（`{version:1,username,password}`），初始/未勾选不保存，登录失败不写入；勾选并成功登录后退出再进入自动填入账号与密码且保持勾选（密码仍 `type=password`）；新的浏览器会话同样填入；取消勾选立即清除并阻止后续预填。
 - **Toast**：`.toast-viewport .toast-item[role=status|alert].toast-item--{success,error,warning,info}`，`.toast-item__body`，关闭 `.toast-item__close`（`aria-label=关闭提示`）；自动消失（成功 3.8s / 错误 6.5s / 可操作 5.6s）。
 - **浮层**：`.el-dialog.app-dialog`（h2 标题、关闭 `aria-label="关闭对话框"`；弹层用 `.app-dialog:visible` / `[role=dialog]:visible` 定位）；**抽屉**：Element Plus 关闭后仍保留隐藏 DOM（旧实例无 `.open`，Lead 实测裸 `.app-drawer` 会匹配到隐藏的「操作详情」）→ 断言/读取/关闭按钮一律限定在 **`.app-drawer.open, .el-drawer.open`**（当前打开的唯一实例），关闭判定 = 无 `.open` 且无可见 `.el-drawer/.app-drawer`；**禁止裸 `.app-drawer` strict locator**。`RecordDetail` 为 `.record-detail > .record-detail__item > .record-detail__label/.record-detail__value`。共享层（23:56 修复）：AppDialog `margin:auto` 居中（不再被 94vh 拉伸）、输入边框/深色按钮对比度、小字号 ≥12px、移动触控、过滤下拉宽度（1440 下分配/日志/库存/PID 四表 `scrollWidth == clientWidth`，无内部横滚——LAYOUT-02 断言 `.table-scroll` 及内部 `.el-scrollbar__wrap` 均无横向溢出）。
 - **RecordFilters**（`.toolbar.record-filters[role=search]`）：搜索 `input`（placeholder 来自配置，`aria-label=搜索`）；`el-select`（`input[aria-label=PID|批次|动作|范围]`，wrapper `.el-select__wrapper`，下拉 `.el-select-dropdown:visible .el-select-dropdown__item`，多选 tag `.el-tag`+`.el-tag__close`，清除 `.el-select__clear`）；「重置」按钮（无活动筛选时禁用）；`/` 全局聚焦搜索（输入中、`.el-overlay`/打开抽屉/`.app-shell.nav-open` 打开时不劫持）。
@@ -169,6 +171,7 @@ node tests/e2e/run.mjs --suite=full --keep                           # 保留 .q
 | AUTH-06 | critical | 退出登录 → `/login`；随后 `/api/admin/overview` 401；直接访问 `/allocations` 回 `/login?redirect=/allocations`；后退不展示受保护数据；重登回原页有数据；无 pageerror |
 | AUTH-07 | critical | 清 Cookie 后点「刷新」→ 401 → Toast「登录已失效，请重新登录」+ `/login?redirect=/allocations?pid=U7H9Vi6d`；重登回带 pid 的原页并恢复数据 |
 | AUTH-08 | critical | 当前 18 个管理 GET（overview/session/codes/records*/record-schema/import-batches*/imports/template/exports/allocations|logs|assigned|pid-remarks/pids*）未登录全部 401 + JSON `success:false` + 不泄露 `"items"`/DID；**POST `/api/admin/imports/preview`、`/api/admin/imports` 未登录同样 401**；`/healthz` 200；设备接口仍公开（非法 MAC → 400 而非 401）。已删除旧兼容端点不在 E2E 中调用（认证后 404 由后端/契约测试覆盖） |
+| AUTH-09 | major | 首次进入复选框未勾选且无凭据存储；勾选后错误密码登录失败不写入；正确登录后 `localStorage` 保存账号与密码；退出后登录页自动填入且勾选、密码隐藏；带 `localStorage` 的新浏览器上下文同样填入；取消勾选立即清除存储，重新登录并退出后复选框不勾选且两输入框为空；无页面异常 |
 
 ### 6.3 LAYOUT（Profile A）
 | ID | 级别 | 断言 |
@@ -251,7 +254,7 @@ node tests/e2e/run.mjs --suite=full --keep                           # 保留 .q
 | ID | 级别 | 断言 |
 |---|---|---|
 | A11Y-01 | critical | `/allocations` 加载后焦点在 body；首 Tab → skip-link（文案「跳到主要内容」、`:focus-visible`、可见焦点环、进入视口）；截图；Enter → 焦点 `#main-content`（`<main>`，路由不变）；再 Tab → 主内容内控件、不停留 skip-link |
-| A11Y-02 | critical | 登录页：初始聚焦账号（label 关联、焦点指示可见）；输入 admin；Tab → 密码（label、焦点可见）；输入密码；Tab → 「显示密码」按钮（焦点环）；Space → type=text、aria-label 变「隐藏密码」；Tab → 登录按钮（焦点环）；Shift+Tab×2 → 密码框；Enter → 登录成功进入总览；记录每步焦点/指示方式 |
+| A11Y-02 | critical | 登录页：初始聚焦账号（label 关联、焦点指示可见）；输入 admin；Tab → 密码（label、焦点可见）；输入密码；Tab → 「显示密码」按钮（焦点环）；Space → type=text、aria-label 变「隐藏密码」；Tab → 「记住账号和密码」复选框（可访问名称、焦点环）；Tab → 登录按钮（焦点环）；Shift+Tab×3 → 密码框；Enter → 登录成功进入总览；记录每步焦点/指示方式 |
 | A11Y-03 | major | 分配页可聚焦顺序：skip → 品牌首页 → 9 导航 → 退出登录 → …；搜索/PID/批次/导出当前/刷新/行「查看…详情」/分页均有可访问名称；无正 tabindex；lang=zh-CN、唯一 h1「分配记录」、无无名称按钮/无 alt 图片、无无名称文本输入；表格选择复选框若无可访问名称 → warning + `DEF-A11Y-CHECKBOX-NAME`（minor，不阻断） |
 | A11Y-04 | major | `/` 于分配页（点标题后）→ 焦点=搜索框、未输入 `/`；搜索框内输入 `/` 正常写入；键盘输入 DID+Enter → 1 行；清理后开分配详情抽屉 → 按 `/` 不聚焦背景搜索、焦点仍在抽屉；Esc 后 `/` 恢复聚焦；操作记录页 `/` → 搜索框，键盘输入 MAC+Enter → 3 行；移动端抽屉打开时 `/` 不劫持（焦点在侧栏），关闭后 `/` 聚焦搜索 |
 | A11Y-05 | critical | 分配详情抽屉 Esc → 焦点回「查看…详情」触发；操作详情抽屉 Esc → 焦点回触发；授权码页「新增授权码」→ 对话框 title 正确、焦点在内、Esc 关闭、焦点回「新增授权码」按钮 |
@@ -276,7 +279,7 @@ node tests/e2e/run.mjs --suite=full --keep                           # 保留 .q
 
 | 需求（Lead 任务 / 新 AGENTS.md） | 用例 |
 |---|---|
-| 未登录重定向/401、会话失效、错误密码、已登录回跳 | AUTH-01..08 |
+| 未登录重定向/401、会话失效、错误密码、已登录回跳、记住账号和密码 | AUTH-01..09 |
 | 1440×1000 / 390×844 无水平溢出；244 侧栏；移动 54px 顶栏/抽屉/卡片 | LAYOUT-01..08 |
 | 分配记录筛选/搜索/排序/分页/选择与导出/详情/自动刷新/移动 | ALLOC-01..12 |
 | 操作记录动作多选/搜索/分页；同批次合并不刷屏；错误明细懒加载（行分页/结果筛选） | LOG-01..13、LOG-16 |
@@ -336,6 +339,15 @@ node tests/e2e/run.mjs --suite=full --keep                           # 保留 .q
 - **证据**：`artifacts/e2e-report.json`（最终）、`artifacts/e2e-round4-report.json`（同内容归档）、`artifacts/e2e-round{1,2,3}-report.json`（历史）、`artifacts/screenshots/` **90 张 PNG**（desktop 39 / mobile 10 / states 41，约 16.3 MB；无 `fail-*.png`）、`artifacts/a11y/{login,overview,allocations,logs,import}.json`、`.qa/logs/full-round4-console.log`、`.qa/tmp/full-20261224-012818/`。
 - **已知设计（非缺陷）**：`ERR-04-session-restart`（同上，`environment.knownDesignDecisions`）。未发现新的真实缺陷；无弱化断言。
 
+### 2026-12-28 15:34 · 登录“记住账号和密码”（第 5 轮全量，PASS；v2.1.0 构建）
+- **背景**：用户要求在登录页增加“记住账号信息”复选框，选中后记住管理员账号和密码并在下次进入时自动填入；Lead 新增 `web/utils/rememberedLogin.ts`、`remembered-login.test.ts` 与 E2E `AUTH-09`，并同步键盘顺序 `A11Y-02`。
+- **执行**：`QA_LEGACY_DATA_DIR=<repo>/.qa/tmp/e2e-baseline-source`，`node tests/e2e/run.mjs --suite=full --port=18081`；`dist/public` 15:34:16、`dist/server` 15:34:18；runId `full-20261228-153420`，15:34:20–15:41:29（428.993s），退出码 0。**结果：80/80 PASS，0 FAIL，0 SKIP，0 defects，1 warning。** 分项 ENV 2/2、AUTH 9/9、LAYOUT 8/8、ALLOC 12/12、LOG 8/8、A11Y 10/10、VIS 5/5、IMP 10/10、LOG-B 8/8、ERR 7/7、CLEANUP 1/1。
+- **登录记忆验证**：`AUTH-09` 首次进入未勾选/无存储；勾选后错误密码登录失败不写入；正确登录后 `localStorage` 保存账号与密码；退出后登录页自动填入并保持勾选、密码仍隐藏；新的浏览器上下文（仅带 localStorage、无 Cookie）仍自动填入；取消勾选立即清除，重新登录并退出后复选框不勾选且两输入框为空。`A11Y-02` 验证键盘顺序为密码显隐 → 记住账号复选框 → 登录按钮，各步焦点可见。Vitest 新增 `remembered-login.test.ts` 3 项（共 20 文件 / 100 用例）。
+- **基线源与数据隔离（PASS）**：`ENV-02` 旧基线 297（206/91）、31 审计、22 imported；`DATA-01` 基线源 sha256 前后未变、`originalDataTouched=false`、端口 18081 已释放、临时副本已清理。
+- **axe（`artifacts/a11y/*.json` 重扫）**：login/overview/allocations/logs/import 均 0 违规（5 页 0 critical/serious/moderate/minor）。
+- **warning（观察，非缺陷）**：A11Y-09 — 分页 next 40×40px、checkbox 内框 14×14px（Element 默认视觉，热区整行/容器）；主操作 44px、菜单 40px、卡片详情 40px、搜索框 42px。
+- **证据**：`artifacts/e2e-report.json`（当前 80/80）、`artifacts/screenshots/` 91 张 PNG、`artifacts/a11y/*.json`、`artifacts/screenshots/states/auth-09-login-autofilled.png`。
+
 ### 2026-12-23 23:56 · Lead 同步的最终约定（v2.1，已落入脚本）
 - 卡片断点统一 **≤768px**（原 760 → 768；769 为表格）；390/1440 验收视口不变。`LAYOUT-08` 改为 1025/1024/769/768/760/390；其余 “≤760” 断言/文档同步改 768。
 - 导航文案统一为 **授权码管理 / ADB 授权写入 / Telnet 授权写入**（`NAV_LABELS`、LAYOUT 路由映射、A11Y `navTo` 同步；h1 原已一致）。
@@ -355,3 +367,4 @@ node tests/e2e/run.mjs --suite=full --keep                           # 保留 .q
 | v2.2 | 2026-12-24 00:20 | 两轮 full 执行回填：首轮 54/79、第二轮 **77/79**；记录 Lead 00:10 修复的 7 项真实缺陷与验证结果；修测试自身问题（ALLOC-02 DID 归属两 PID→2；ALLOC-11/12；LOG-01；LOG-06 归档行号恢复原始 2000（ROW_NUMBER 先编号后过滤）；LOG-16 首页批次 4+2 断言；IMP-04 `.txt` 客户端预检；IMP-09 独立 `QA_E2E_AUTO_PID`；IMP-10 专用 `import-replace.xlsx`；ERR-04 完整 query redirect；ERR-07 统一文案；VIS helper kebab CSS 属性）；主表读取限定 `#main-content` 防隐藏抽屉干扰；`--keep` 外补删 run 根目录；新增 fixture `import-replace.xlsx`；剩余真实缺陷 **A11Y-07 `label-content-name-mismatch`(serious) 于 import 最近批次按钮**，待修复重建后第 3 轮回归 |
 | v2.4 | 2026-12-24 01:25 | **旧管理接口清理**：E2E 全量切到新端点（`/api/admin/imports/preview|imports|imports/template`、`/api/admin/exports/assigned|pid-remarks`、`/api/admin/records/log-archives`）；`AUTH-08` 改为 18 个当前 GET + 2 个 POST（未登录 401）；删除退役的 baseline 套件与 `--suite=baseline`（`all` 仅作 full 别名；默认端口 18081）；`LEGACY_DATA_DIR` 支持 `QA_LEGACY_DATA_DIR` 并可配置基线源（`.qa/tmp/e2e-baseline-source/` 由 pre-migration v2 备份 + 归档重建）；`ENV-02`/`DATA-01`/报告文案改用基线源变量；README/.qa README 同步；第 4 轮待 Lead 重建 + GO 后执行回填 |
 | v2.5 | 2026-12-24 01:35 | **第 4 轮最终回归通过（v2.1.0，dist 01:28:10/01:28:11）：79/79 PASS、0 FAIL、0 SKIP、0 defects、1 warning；axe 5 页 0 violations；AUTH-08 18 GET + 2 POST 401；全流程仅用新端点；`QA_LEGACY_DATA_DIR=.qa/tmp/e2e-baseline-source`（ENV-02 旧基线 297/206/91/31/22；DATA-01 2 文件 sha256 未变、live data 未参与）；`--keep` 现场 `.qa/tmp/full-20261224-012818/`；报告 `artifacts/e2e-report.json` + `e2e-round4-report.json`；截图 90 张；README/.qa README 同步回填** |
+| v2.6 | 2026-12-28 15:41 | **登录“记住账号和密码”回归（v2.1.0，dist 15:34:16/15:34:18）：80/80 PASS、0 FAIL、0 SKIP、0 defects、1 warning（A11Y-09）；axe 5 页 0 violations；AUTH 9/9（新增 AUTH-09）、A11Y 10/10（A11Y-02 含记住账号复选框）；Vitest 20 文件 / 100 用例；`QA_LEGACY_DATA_DIR` 只读基线源，originalDataTouched=false；报告 `artifacts/e2e-report.json`；截图 91 张** |

@@ -39,7 +39,7 @@
 | `shared/contracts.ts` | 业务与页面 API 的 TypeScript 契约（记录、导入批次、查询参数等） |
 | `shared/record-config.ts` | 列/筛选/表单/详情/导出/动作/渲染器键的**唯一来源**，见 [data-and-records.md](data-and-records.md) |
 | `web/` | Vue 3 管理后台：`views/`、`layouts/`、`components/`、`api/`、`composables/`、`stores/`、`router.ts`、`navigation.ts`、`styles/`、`utils/`、`assets/fontawesome/` |
-| `tests/`、`tests/e2e/` | Vitest 19 文件 / 97 用例；真实 Chrome E2E（见 [development.md](development.md)） |
+| `tests/`、`tests/e2e/` | Vitest 20 文件 / 100 用例；真实 Chrome E2E（见 [development.md](development.md)） |
 | `scripts/` | `verify-frozen-endpoints.mjs`（冻结基线比对）、`verify-form-alignment.mjs`（表单对齐几何回归）、`check-doc-links.mjs`（文档相对链接检查） |
 | `tools/build-standalone.mjs`、`deploy/` | Node SEA 独立打包（把 `deploy/DEPLOYMENT.md` 复制到发行包根目录）；Windows 服务、Linux systemd 模板与最终用户部署指引 `deploy/DEPLOYMENT.md` |
 | `data/`、`artifacts/`、`.qa/` | 运行数据（敏感、已忽略）；本地验收产物（已忽略、可重生成）；本地 QA 隔离环境（已忽略） |
@@ -120,6 +120,7 @@
 |---|---|
 | 路由与壳 | Vue Router `createWebHistory`；`LoginView` 与 `AppLayout` 同步加载，业务视图全部 `() => import(...)` 懒加载；`/` 总览、`/production-counters`、`/pids`、`/inventory`、`/import`、`/adb-writer`、`/telnet-writer`、`/allocations`、`/logs`、通配 404 |
 | 会话 | `web/stores/session.ts` 缓存 `username/permissions`；路由 `meta.permission` 与 `navigation.ts` 过滤；单管理员 `permissions:['*']`，服务端仍以 Cookie 校验为最终边界 |
+| 登录记忆 | 登录页“记住账号和密码”由 `web/utils/rememberedLogin.ts` 管理：用户显式勾选且登录成功后把账号与密码存入当前浏览器 `localStorage`（键 `auth-platform:remembered-login`），下次进入自动填入并回显勾选；登录失败不写入，取消勾选立即清除。公用设备风险由登录页提示；该便利选项不扩展到操作密码或其它表单 |
 | 适配层 | `web/api/*` 按领域拆分（`recordsApi`、`importApi`、`codesApi`、`pidsApi`、`countersApi`、`hardwareApi`、`exportsApi`、`authApi`、`dashboardApi`）；`client.ts` 统一错误/401/下载；`query.ts` 拼查询串；**直接请求当前路径，无旧后端 404 回退**（`legacyLogToRecord` 等已删除） |
 | 元数据与错误态 | 页面以随包 `shared/record-config.ts` 作为初始元数据渲染，`record-schema` 成功后替换；schema 请求失败保留随包元数据（同一份共享配置，不是旧后端兼容回退）；批次/列表失败显示错误与重试，不再回退空列表或旧接口 |
 | 记录组件 | `RecordTable`、`RecordFilters`、`SchemaForm`、`RecordDetail`、`RecordCell`、`BatchDetailDrawer` 全部消费 `shared/record-config.ts` 的字段定义；`RecordCell` 集中映射 16 种渲染器 |

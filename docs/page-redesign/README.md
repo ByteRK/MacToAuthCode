@@ -19,7 +19,8 @@
 ## 后续变更（2026-12-28）
 
 - 批量导入新增“导入环境”选择（正式环境默认 / 测试环境在最终 PID 后追加 `_test` / 开发环境追加 `_dev`）；`POST /api/admin/imports/preview` 与 `POST /api/admin/imports` 新增 `environment` 字段（缺省 `prod`，也接受中文标签）。预览去重、`import_batch_rows.pid` 与 `auth_codes.pid` 均使用追加后的最终 PID（默认 PID 同样适用），页面切换环境后自动重新检查。该选择是否显示由配置文件 `importEnvironmentEnabled`（默认 `false`）控制；默认关闭时页面隐藏选择并复位为正式环境，服务端同时强制按 `prod` 导入；显式设为 `true` 才启用测试/开发环境。
-- 当前文档：[../api.md](../api.md) §5、[../data-and-records.md](../data-and-records.md) §5.1–5.3、[../development.md](../development.md) 测试地图。`yarn test` = **19 文件 / 97 用例**（本地含 `data/`）；现有导入 E2E `--only=import` 13/13 通过，完整全量 E2E 仍为上方 2026-12-24 第 4 轮 79/79 的历史记录（本次功能变更未重跑全量）。
+- 导入环境选择时文档：[../api.md](../api.md) §5、[../data-and-records.md](../data-and-records.md) §5.1–5.3、[../development.md](../development.md) 测试地图。`yarn test` = **19 文件 / 97 用例**（本地含 `data/`）；现有导入 E2E `--only=import` 13/13 通过，完整全量 E2E 仍为上方 2026-12-24 第 4 轮 79/79 的历史记录（本次功能变更未重跑全量；测试与全量结果随后由下方登录记忆补记更新）。
+- **登录页“记住账号和密码”**（2026-12-28）：按用户明确需求新增复选框；仅勾选且登录成功后将管理员账号与密码保存在当前浏览器 `localStorage`，退出/新浏览器会话自动填入；登录失败不写入，取消勾选立即清除；密码仍为隐藏输入。当前 `.agents/frontend.md`、[../architecture.md](../architecture.md) 与 [../development.md](../development.md) 已同步；验证为 Vitest **20 文件 / 100 用例**、完整 E2E **80/80 PASS**（`AUTH-09`、`A11Y-02`；0 defects、1 条非阻断 A11Y-09 warning；axe 5 页 0 violations；runId `full-20261228-153420`，报告 `artifacts/e2e-report.json`）。
 
 ## 档案内容
 
@@ -32,7 +33,7 @@
 
 ## 状态摘要（交付时 2026-12-24 01:00 + v2.1.0 后续复跑）
 
-- **v2.1.0 后续复跑（当前，2026-12-24 01:28:18–01:35:25）**：旧管理端接口/别名/404 回退已移除后的新构建（`2.1.0`，dist 01:28:10/01:28:11，含 D-15）在只读旧基线源（`QA_LEGACY_DATA_DIR=.qa/tmp/e2e-baseline-source`）上跑 full：**79/79 PASS，0 FAIL，0 SKIP，0 defects，1 warning（A11Y-09 非阻断）**；axe 5 页 0 violations；90 张截图；**19 文件 / 95 用例**（01:27 终跑）；`yarn typecheck` 通过；冻结 `ok:true`。**v2.0.4 交付时“D-15 后未重跑全量 E2E”的旧 caveat 已消除**（历史 00:19 的 79/79 仍是当时构建记录）。详见顶部“后续变更”与 `04` §4.5。
+- **v2.1.0 后续复跑（历史，2026-12-24 01:28:18–01:35:25）**：旧管理端接口/别名/404 回退已移除后的新构建（`2.1.0`，dist 01:28:10/01:28:11，含 D-15）在只读旧基线源（`QA_LEGACY_DATA_DIR=.qa/tmp/e2e-baseline-source`）上跑 full：**79/79 PASS，0 FAIL，0 SKIP，0 defects，1 warning（A11Y-09 非阻断）**；axe 5 页 0 violations；90 张截图；**19 文件 / 95 用例**（01:27 终跑）；`yarn typecheck` 通过；冻结 `ok:true`。**v2.0.4 交付时“D-15 后未重跑全量 E2E”的旧 caveat 已消除**（历史 00:19 的 79/79 仍是当时构建记录）。详见顶部“后续变更”与 `04` §4.5。
 - 重构交付版本：`2.0.4`；共 **11** 个管理后台页面 + 登录/404。
 - 自动化测试：**19 文件 / 93 用例全部通过**（`yarn test`，2026-12-24 00:50 终跑）；`yarn typecheck`、`yarn build` 通过。
 - 浏览器 E2E（交付时）：**11 suites / 79 cases / 79 通过，0 失败 0 跳过，0 defects，1 条非阻断触控 warning**；axe 5 页 0 violations；三轮 54/79 → 77/79 → 79/79（构建 00:19）。

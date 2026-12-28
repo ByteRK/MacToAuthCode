@@ -139,7 +139,8 @@ export async function focusIndicator(page) {
     const ow = parseFloat(own.outlineWidth) || 0
     const ownOk = own.outlineStyle !== 'none' && ow >= 1.5
     // Element Plus uses wrapper focus rings (box-shadow) for inputs/selects; accept those too.
-    const wrapper = el.closest('.el-input__wrapper, .el-select__wrapper, .el-textarea__inner, .el-checkbox__inner')
+    const checkboxInner = el.closest('.el-checkbox')?.querySelector('.el-checkbox__inner')
+    const wrapper = el.closest('.el-input__wrapper, .el-select__wrapper, .el-textarea__inner, .el-checkbox__inner') || checkboxInner
     const wrap = wrapper ? describe(wrapper) : null
     const wrapOk = !!wrap && (wrap.boxShadow !== '' || parseFloat(wrap.outlineWidth) >= 1.5)
     const parent = el.parentElement ? describe(el.parentElement) : null
