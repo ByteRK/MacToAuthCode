@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>授权码分发平台</title>
+  <rect width="64" height="64" rx="14" fill="#1f594b" />
+  <clipPath id="shield">
+    <path d="M32 11 50.5 17.5V31c0 10.5-7 18.8-18.5 23.5C20.5 49.8 13.5 41.5 13.5 31V17.5Z" />
+  </clipPath>
+  <!-- Shield-halved brand mark: solid porcelain left half, outline right half. -->
+  <rect x="8" y="6" width="24" height="52" fill="#ffffff" clip-path="url(#shield)" />
+  <path d="M32 11 50.5 17.5V31c0 10.5-7 18.8-18.5 23.5C20.5 49.8 13.5 41.5 13.5 31V17.5Z" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linejoin="round" />
+</svg>
