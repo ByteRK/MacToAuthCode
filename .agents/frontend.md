@@ -30,7 +30,7 @@
 
 ## 4. 数据访问与状态
 
-- 视图**禁止直接 `fetch` / 拼 `/api/...` 字符串**；统一调用 `web/api/*` 领域适配器（`authApi/dashboardApi/pidsApi/codesApi/countersApi/importApi/recordsApi/hardwareApi/exportsApi/dataUploadApi/mirrorApi`）。`mirrorApi.preview` 必须以 Blob/File body + `Content-Type: application/gzip` 发送 `.tar.gz`，不能手工改 multipart。
+- 视图**禁止直接 `fetch` / 拼 `/api/...` 字符串**；统一调用 `web/api/*` 领域适配器（`authApi/dashboardApi/pidsApi/codesApi/countersApi/importApi/recordsApi/hardwareApi/exportsApi/dataUploadApi/mirrorApi/deviceRemarksApi`）。`mirrorApi.preview` 必须以 Blob/File body + `Content-Type: application/gzip` 发送 `.tar.gz`，不能手工改 multipart；`deviceRemarksApi.status()/sync()` 只走 `/api/admin/device-remarks/status|sync`，令牌不在前端出现。
 - `client.ts` 归一错误为 `ApiError`（`status`、`code`、`message`、`details`）；字符串 JSON body 自动带 `Content-Type: application/json`（不要破坏）；非 FormData/URLSearchParams/Blob 之外的下载与 401 逻辑集中处理。
 - 401（除 login/session/logout 外受保护请求）→ 全局 `auth:expired` → 清会话、Toast「登录已失效，请重新登录」、`/login?redirect=当前页`；重登回原页。登录失败只做 inline `role=alert`，不弹全局 Toast。
 - 登录页“记住账号和密码”：仅在用户显式勾选且登录成功后，把管理员账号和密码写入当前浏览器 `localStorage`（键 `auth-platform:remembered-login`），下次进入登录页自动填入并回显勾选；登录失败不写入，取消勾选立即清除。实现集中在 `web/utils/rememberedLogin.ts`，禁止把凭据写入 Cookie、URL、日志或其它表单；操作密码仍不得预填。该本地便利选项已在登录页提示“公用设备请勿勾选”，守卫为 `tests/remembered-login.test.ts`、E2E `AUTH-09` 与 `A11Y-02`。
@@ -60,6 +60,7 @@
 - 焦点可见（`:focus-visible` 2px ring + 偏移）；skip-link 首 Tab 可见并可跳 `#main-content`；弹层焦点陷阱/关闭归还；键盘可达：Tab 顺序、Enter/Esc、`/` 聚焦当前页搜索框（输入框/可编辑元素内不劫持；抽屉/弹窗/移动导航打开不劫持）。
 - 最近批次卡等“整个按钮内含丰富可见文本”的控件**不要再加不一致的 `aria-label`**（会触发 axe `label-content-name-mismatch`）；需要说明时让可见文本完整，或把补充词放进可见/sr-only 内容使可访问名称包含全部可见文字。
 - 镜像模式界面：侧栏/移动顶栏显示“镜像模式”标记，隐藏 ADB/Telnet、上报区、设备接入卡与分发按钮；`SnapshotsView` 必须保留“预览 → 确认（含将清除本地全部数据的明确警告）→ 导入”两步，成功后刷新 `current/history`，历史含当前并标“当前”；不提供 URL/token 编辑，不显示令牌。常规总览“数据上报”卡只通过适配器读取状态/触发立即上报，不改配置。
+- 云端产品备注界面（PID 清单页增强，不新增页面/导航/路由）：仅当 `status.configured === true` 时在内容卡片工具栏附近显示云端状态条（`云端备注 N 条`、`已同步：<formatDateTime 或 尚未同步>`、失败时简短错误可截断/加 title、“立即拉取”按钮）；同步中按钮禁用并显示 spinner，成功用返回 status 更新并重新加载 PID 列表，失败用 `errorMessage` Toast 且刷新状态显示错误；刷新列表同时刷新状态。`row.remarkSource === 'cloud'` 的行只展示备注文本 + “云端”徽标（`database` 图标，不新增 glyph），**不可点击/不可编辑**，桌面与移动卡片都处理；title 说明“云端备注优先，请在 Casdon 设备备注页修改”。提交本地备注后按返回的 `remark/remarkSource` 更新行；若保存后返回来源为 cloud 且与本地保存值不同，Toast 提示云端优先并刷新列表（不再撤销）；正常仍保留“撤销”，撤销时同步 `remarkSource`，云端来源跳过撤销。导入 Toast 在 `result.cloudOverridden > 0` 时追加“N 条由云端备注优先”。样式只追加在 `web/styles/pages-workbench.css`，只用 tokens/`color-mix()`，无原始 hex/rgb/hsl、无 `<style>`、无内联视觉样式、无直连 API。
 - 日期时间只能经 `web/utils/time.ts`（`formatDateTime*` / `formatDate` / `formatTimeOfDay`）转换；UTC+8 显示由服务端时区下发，不得模板直出后端 UTC。
 
 ## 7. 前端验证与测试
@@ -73,6 +74,6 @@ node scripts/verify-form-alignment.mjs
 node tests/e2e/run.mjs --suite=full --port=18081    # 先设置 QA_LEGACY_DATA_DIR 指向只读旧基线源；见 .agents/development.md §3
 ```
 
-- 静态约束在 `tests/design-system.test.ts`（6 项）：无 Lucide/其他图标包、APP_ICONS 均在本地子集、无 `<style>`/内联静态样式、样式文件齐全且新样式表无原始色值、视图无原始 `/api/`/fetch/ElMessage、`/` 遮罩守卫、skip-link/inert/aria-current、表单对齐、快照页约束；`tests/auth-mode.test.ts`（14 项）覆盖模式会话/路由/导航/适配器。新增页面/弹窗已用真实 Chrome 冒烟与 axe（`.qa/tmp/` 结果，不提交）。
+- 静态约束在 `tests/design-system.test.ts`（6 项）：无 Lucide/其他图标包、APP_ICONS 均在本地子集、无 `<style>`/内联静态样式、样式文件齐全且新样式表无原始色值、视图无原始 `/api/`/fetch/ElMessage、`/` 遮罩守卫、skip-link/inert/aria-current、表单对齐、快照页约束；`tests/auth-mode.test.ts`（14 项）覆盖模式会话/路由/导航/适配器；`tests/device-remarks-ui.test.ts`（9 项）覆盖云端备注适配器行为、PID 页云端状态条/只读云端行/徽标/导入提示静态约束与 `pages-workbench.css` 仅 tokens/`color-mix()`。新增页面/弹窗已用真实 Chrome 冒烟与 axe（`.qa/tmp/` 结果，不提交）；本次 PID 页改动未重跑旧全量 E2E。
 - 真实浏览器 E2E 覆盖布局/断点、键盘/axe、主题、表单状态、异常等；测试代码在 `tests/e2e/`，隔离依赖/临时现场在 `.qa/`（忽略），产物在 `artifacts/`（忽略）。详细运行与基线陷阱见 [development.md](development.md)、[pitfalls.md](pitfalls.md)。
 - 设计规范与视觉变更：同步 `docs/page-redesign/02-design-system.md`（它是历史快照，重要补丁可追加复审记录）与当前 `.agents/frontend.md`/测试；不要把规范细节搬回 README。

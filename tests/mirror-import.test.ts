@@ -7,8 +7,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { buildApp, type AppOptions } from '../server/app.js'
 import type { AppConfig } from '../server/config.js'
 import { Database } from '../server/db/database.js'
+import { MIGRATIONS } from '../server/db/migrations.js'
 import { AuthCodeRepository } from '../server/repositories/auth-code-repository.js'
-import { quickCheckFile, readSchemaVersionFromFile, schemaTableMap, sha256File, summarizeFile, vacuumIntoFile } from '../server/services/snapshot-utils.js'
+import { listUserTables, quickCheckFile, readSchemaVersionFromFile, schemaTableMap, sha256File, summarizeFile, vacuumIntoFile } from '../server/services/snapshot-utils.js'
 import { extractTarGz } from '../server/services/tar-gzip.js'
 import type { MirrorSnapshotMeta, SnapshotManifest, SnapshotSummary } from '../shared/data-link.js'
 import { createLegacyDatabase, seedLegacyDatabase } from './helpers/fixtures.js'
@@ -54,7 +55,7 @@ async function login(app: Awaited<ReturnType<typeof buildApp>>, config: AppConfi
   return response.headers['set-cookie'] as string
 }
 
-/** Seeds a v3 source database with codes/pid metadata/counter/import ledger/audit rows and monthly archives. */
+/** Seeds a current-schema (v4) source database with codes/pid metadata/counter/import ledger/audit rows and monthly archives. */
 function seedLatestSource(sourceDir: string, options: { archives?: boolean } = {}) {
   const db = new Database(join(sourceDir, 'auth-platform.db'), { dataDir: sourceDir })
   const repo = new AuthCodeRepository(db)
@@ -145,7 +146,7 @@ function metaEntry(index: number, overrides: Partial<MirrorSnapshotMeta> = {}): 
     snapshotId: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
     generatedAt: '2026-12-01T00:00:00.000Z',
     importedAt: new Date(Date.UTC(2026, 11, 1, 0, index)).toISOString(),
-    appVersion: '2.2.0', schemaVersion: 3, mainSha256: 'a'.repeat(64), mainBytes: 128, archiveCount: 1,
+    appVersion: '2.2.0', schemaVersion: 4, mainSha256: 'a'.repeat(64), mainBytes: 128, archiveCount: 1,
     summary: { totalCodes: index, availableCodes: 0, assignedCodes: 0, pidCount: 0, auditCount: 0, importBatchCount: 0 },
     ...overrides,
   }
@@ -192,7 +193,7 @@ describe('mirror import — preview, full import and post-import reads', () => {
       expect(previewData.current).toBeNull()
       expect(previewData.incoming).toEqual({
         snapshotId: pkg.manifest.snapshotId, generatedAt: pkg.manifest.generatedAt, appVersion: pkg.manifest.appVersion,
-        schemaVersion: 3, mainSha256: pkg.manifest.mainDatabase.sha256, mainBytes: pkg.manifest.mainDatabase.bytes,
+        schemaVersion: 4, mainSha256: pkg.manifest.mainDatabase.sha256, mainBytes: pkg.manifest.mainDatabase.bytes,
         archiveCount: 2, archives: pkg.manifest.archiveSet, summary: SOURCE_SUMMARY,
       })
       // Preview only staged files: local data and archives are untouched.
@@ -208,7 +209,7 @@ describe('mirror import — preview, full import and post-import reads', () => {
       expect(imported.statusCode).toBe(200)
       const importData = imported.json().data
       expect(importData.current).toMatchObject({
-        snapshotId: pkg.manifest.snapshotId, generatedAt: '2026-12-29T10:00:00.000Z', appVersion: '2.2.0', schemaVersion: 3,
+        snapshotId: pkg.manifest.snapshotId, generatedAt: '2026-12-29T10:00:00.000Z', appVersion: '2.2.0', schemaVersion: 4,
         mainSha256: pkg.manifest.mainDatabase.sha256, mainBytes: pkg.manifest.mainDatabase.bytes, archiveCount: 2, summary: SOURCE_SUMMARY,
       })
       expect(importData.current.importedAt).toMatch(ISO)
@@ -228,8 +229,8 @@ describe('mirror import — preview, full import and post-import reads', () => {
       expect(db.raw.prepare('SELECT COUNT(*) count FROM import_batches').get()).toEqual({ count: 1 })
       expect(db.raw.prepare('SELECT COUNT(*) count FROM import_batch_runs').get()).toEqual({ count: 1 })
       expect(db.raw.prepare('SELECT COUNT(*) count FROM import_batch_rows').get()).toEqual({ count: 2 })
-      expect(db.raw.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get()).toEqual({ value: '3' })
-      expect((db.raw.prepare("SELECT COUNT(*) count FROM schema_migrations WHERE status='applied'").get() as { count: number }).count).toBe(3)
+      expect(db.raw.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get()).toEqual({ value: '4' })
+      expect((db.raw.prepare("SELECT COUNT(*) count FROM schema_migrations WHERE status='applied'").get() as { count: number }).count).toBe(4)
       expect(quickCheckFile(join(targetDir, 'auth-platform.db'))).toBe('ok')
       // Foreign keys are re-enabled and the data passes the FK check.
       expect(db.raw.prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 })
@@ -317,6 +318,64 @@ describe('mirror import — preview, full import and post-import reads', () => {
   })
 })
 
+describe('mirror import — cloud remark tables', () => {
+  it('replaces cloud remarks and their sync meta with the snapshot values and exposes them through status, PID and export APIs', async () => {
+    const sourceDir = tempDir('auth-mirror-cloud-source-')
+    const source = seedLatestSource(sourceDir)
+    source.db.raw.prepare("INSERT INTO cloud_pid_remarks(pid,remark,updated_at) VALUES('P1','云端产品一','2026-12-20 01:02:03')").run()
+    source.db.raw.prepare("INSERT INTO cloud_pid_remarks(pid,remark,updated_at) VALUES('P2','云端产品二','2026-12-20 01:02:04')").run()
+    source.db.raw.prepare(`UPDATE cloud_pid_remarks_meta SET version='snapshot-version',last_attempt_at='2026-12-20T01:02:03.000Z',last_success_at='2026-12-20T01:02:04.000Z',last_error=NULL,item_count=2,updated_at='2026-12-20T01:02:04.000Z' WHERE id=1`).run()
+    source.db.close()
+    const pkg = buildSourcePackage(sourceDir)
+    const targetDir = tempDir('auth-mirror-cloud-target-')
+    const target = seedMirrorTarget(targetDir)
+    target.db.raw.prepare("INSERT INTO cloud_pid_remarks(pid,remark,updated_at) VALUES('P9','旧云端备注','2026-01-01 00:00:00')").run()
+    target.db.raw.prepare("UPDATE cloud_pid_remarks_meta SET version='old-version',last_success_at='2026-01-01T00:00:00.000Z',item_count=1 WHERE id=1").run()
+    const config = baseConfig(targetDir)
+    const app = await buildApp(config, target.db)
+    try {
+      const cookie = await login(app, config)
+      // Status reads the database meta live, even when pulling is not configured on this instance.
+      const statusBefore = await app.inject({ method: 'GET', url: '/api/admin/device-remarks/status', headers: { cookie } })
+      expect(statusBefore.json().data).toMatchObject({
+        configured: false, url: null, intervalMinutes: 30, running: false,
+        version: 'old-version', count: 1, lastSuccessAt: '2026-01-01T00:00:00.000Z', nextScheduledAt: null,
+      })
+      const preview = await previewRequest(app, cookie, pkg.buffer)
+      expect(preview.statusCode).toBe(200)
+      expect(preview.json().data.warnings.join(' ')).not.toMatch(/schema v/)
+      const imported = await importRequest(app, cookie, preview.json().data.previewId)
+      expect(imported.statusCode).toBe(200)
+      expect(target.db.raw.prepare('SELECT pid,remark,updated_at FROM cloud_pid_remarks ORDER BY pid').all()).toEqual([
+        { pid: 'P1', remark: '云端产品一', updated_at: '2026-12-20 01:02:03' },
+        { pid: 'P2', remark: '云端产品二', updated_at: '2026-12-20 01:02:04' },
+      ])
+      expect(target.db.raw.prepare('SELECT version,last_attempt_at,last_success_at,last_error,item_count,updated_at FROM cloud_pid_remarks_meta WHERE id=1').get()).toEqual({
+        version: 'snapshot-version', last_attempt_at: '2026-12-20T01:02:03.000Z', last_success_at: '2026-12-20T01:02:04.000Z',
+        last_error: null, item_count: 2, updated_at: '2026-12-20T01:02:04.000Z',
+      })
+      const statusAfter = await app.inject({ method: 'GET', url: '/api/admin/device-remarks/status', headers: { cookie } })
+      expect(statusAfter.json().data).toMatchObject({
+        configured: false, url: null, intervalMinutes: 30, running: false,
+        version: 'snapshot-version', count: 2, lastAttemptAt: '2026-12-20T01:02:03.000Z',
+        lastSuccessAt: '2026-12-20T01:02:04.000Z', lastError: null, nextScheduledAt: null,
+      })
+      // Cloud remarks shadow the imported local remarks ('产品一') in PID list/export reads.
+      const pids = await app.inject({ method: 'GET', url: '/api/admin/pids?page=1&pageSize=20', headers: { cookie } })
+      expect(pids.json().data.items.find((item: { pid: string }) => item.pid === 'P1')).toMatchObject({
+        remark: '云端产品一', remarkSource: 'cloud', remarkUpdatedAt: '2026-12-20 01:02:03',
+      })
+      const exported = await app.inject({ method: 'GET', url: '/api/admin/exports/pid-remarks', headers: { cookie } })
+      expect(JSON.parse(exported.body)).toEqual([
+        { pid: 'P1', remark: '云端产品一' },
+        { pid: 'P2', remark: '云端产品二' },
+      ])
+    } finally {
+      await app.close()
+    }
+  })
+})
+
 describe('mirror import — package validation', () => {
   it('rejects missing/extra archives, hash/size/row mismatches and schema mismatches without touching local data', async () => {
     const h = await setupHarness()
@@ -368,7 +427,7 @@ describe('mirror import — package validation', () => {
         name: 'schema-mismatch',
         buffer: buildSourcePackage(h.sourceDir, { transformManifest: (manifest) => { manifest.schemaVersion = 2 } }).buffer,
         pattern: /主库 schema 版本.*与清单.*不一致/,
-        // The manifest is v2 while data is v3; preview compares DB version with manifest before migrating.
+        // The manifest is v2 while data is v4; preview compares DB version with manifest before migrating.
       })
       // Schema drift: a table that the local database does not have.
       const driftDbPath = join(tempDir('auth-mirror-drift-'), 'auth-platform.db')
@@ -429,21 +488,21 @@ describe('mirror import — package validation', () => {
         expect(response.statusCode, String(pattern)).toBe(400)
         expect(response.json().message, String(pattern)).toMatch(pattern)
       }
-      // Higher schema version (both manifest and DB claim v4): explicit upgrade instruction.
+      // Higher schema version (both manifest and DB claim v5): explicit upgrade instruction.
       const highDir = tempDir('auth-mirror-high-')
       vacuumIntoFile(join(sourceDir, 'auth-platform.db'), join(highDir, 'auth-platform.db'))
       const highDb = new DatabaseSync(join(highDir, 'auth-platform.db'))
-      highDb.exec("UPDATE schema_meta SET value='4' WHERE key='schema_version'")
+      highDb.exec("UPDATE schema_meta SET value='5' WHERE key='schema_version'")
       highDb.close()
       const high = await previewRequest(app, cookie, buildSourcePackage(sourceDir, { databasePath: join(highDir, 'auth-platform.db'), archiveDir: undefined }).buffer)
       expect(high.statusCode).toBe(400)
       expect(high.json().message).toMatch(/高于当前程序支持的最高版本/)
       expect(high.json().message).toMatch(/升级/)
-      expect(high.json().message).toContain('v4')
+      expect(high.json().message).toContain('v5')
 
       // Garbage main.db with matching hash → rejected as invalid SQLite (400, not 500).
       const garbageMain = Buffer.from('this is definitely not a sqlite database')
-      const garbage = await previewRequest(app, cookie, buildSourcePackage(sourceDir, { mainDataOverride: garbageMain, schemaVersionOverride: 3, archiveDir: undefined }).buffer)
+      const garbage = await previewRequest(app, cookie, buildSourcePackage(sourceDir, { mainDataOverride: garbageMain, schemaVersionOverride: 4, archiveDir: undefined }).buffer)
       expect(garbage.statusCode).toBe(400)
       expect(garbage.json().message).toMatch(/main\.db/)
 
@@ -591,7 +650,7 @@ describe('mirror import — package validation', () => {
 })
 
 describe('mirror import — old schema migration', () => {
-  it('migrates a v2 staged copy to v3 (backfilling the import ledger) without touching the live database', async () => {
+  it('migrates a v2 staged copy to v4 (backfilling the import ledger and creating the cloud remark schema) without touching the live database', async () => {
     const sourceDir = tempDir('auth-mirror-legacy-source-')
     const legacy = createLegacyDatabase(join(sourceDir, 'auth-platform.db'), { schemaMeta: '2', counterColumns: true })
     seedLegacyDatabase(legacy, {
@@ -634,21 +693,24 @@ describe('mirror import — old schema migration', () => {
       // the imported/current summary reflects the migrated local data (legacy batches backfilled → 2).
       expect(data.incoming.summary).toEqual({ totalCodes: 3, availableCodes: 2, assignedCodes: 1, pidCount: 2, auditCount: 4, importBatchCount: 0 })
       expect(data.warnings[0]).toBe('将清除本地全部数据')
-      expect(data.warnings.join(' ')).toMatch(/schema v2.*v3/)
+      expect(data.warnings.join(' ')).toMatch(/schema v2.*v4/)
       // The staged copy (not the live DB) was migrated to latest.
       const stagedMain = join(targetDir, 'mirror-staging', data.previewId, 'main.db')
-      expect(readSchemaVersionFromFile(stagedMain)).toBe(3)
+      expect(readSchemaVersionFromFile(stagedMain)).toBe(4)
       expect(quickCheckFile(stagedMain)).toBe('ok')
       const stagedDb = new DatabaseSync(stagedMain, { readOnly: true })
       try {
         expect(stagedDb.prepare("SELECT COUNT(*) count FROM import_batches WHERE legacy=1").get()).toEqual({ count: 2 })
         expect(stagedDb.prepare('SELECT COUNT(*) count FROM import_batch_rows').get()).toEqual({ count: 3 })
+        expect(stagedDb.prepare('SELECT COUNT(*) count FROM cloud_pid_remarks').get()).toEqual({ count: 0 })
+        expect(stagedDb.prepare('SELECT id,item_count FROM cloud_pid_remarks_meta').all()).toEqual([{ id: 1, item_count: 0 }])
+        expect(stagedDb.prepare("SELECT name FROM sqlite_master WHERE type='view' AND name='effective_pid_remarks'").get()).toEqual({ name: 'effective_pid_remarks' })
         expect(stagedDb.prepare("SELECT version,status FROM schema_migrations ORDER BY version").all()).toEqual([
-          { version: 1, status: 'applied' }, { version: 2, status: 'applied' }, { version: 3, status: 'applied' },
+          { version: 1, status: 'applied' }, { version: 2, status: 'applied' }, { version: 3, status: 'applied' }, { version: 4, status: 'applied' },
         ])
       } finally { stagedDb.close() }
       // Live database untouched by preview.
-      expect(readSchemaVersionFromFile(join(targetDir, 'auth-platform.db'))).toBe(3)
+      expect(readSchemaVersionFromFile(join(targetDir, 'auth-platform.db'))).toBe(4)
       expect(target.db.raw.prepare("SELECT did FROM auth_codes").all()).toEqual([{ did: 'D9' }])
       expect(activeArchives(targetDir)).toEqual(['audit-2026-01.db'])
 
@@ -662,10 +724,12 @@ describe('mirror import — old schema migration', () => {
       expect(target.db.raw.prepare("SELECT COUNT(*) count FROM import_batches WHERE legacy=1").get()).toEqual({ count: 2 })
       expect(target.db.raw.prepare('SELECT COUNT(*) count FROM import_batch_runs').get()).toEqual({ count: 2 })
       expect(target.db.raw.prepare('SELECT COUNT(*) count FROM import_batch_rows').get()).toEqual({ count: 3 })
-      expect(target.db.raw.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get()).toEqual({ value: '3' })
-      expect(target.db.raw.prepare("SELECT version FROM schema_migrations WHERE status='applied' ORDER BY version").all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }])
+      expect(target.db.raw.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get()).toEqual({ value: '4' })
+      expect(target.db.raw.prepare("SELECT version FROM schema_migrations WHERE status='applied' ORDER BY version").all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }])
+      expect(target.db.raw.prepare('SELECT COUNT(*) count FROM cloud_pid_remarks').get()).toEqual({ count: 0 })
+      expect(target.db.raw.prepare('SELECT id,version,item_count FROM cloud_pid_remarks_meta').all()).toEqual([{ id: 1, version: null, item_count: 0 }])
       expect(target.db.raw.prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 })
-      expect(readSchemaVersionFromFile(join(targetDir, 'auth-platform.db'))).toBe(3)
+      expect(readSchemaVersionFromFile(join(targetDir, 'auth-platform.db'))).toBe(4)
       expect(activeArchives(targetDir)).toEqual(['audit-2026-06.db'])
 
       // Imported legacy data is directly usable through the current read APIs.
@@ -685,7 +749,7 @@ describe('mirror import — old schema migration', () => {
     }
   })
 
-  it('also upgrades a v1 snapshot on the staged copy (v2 counter columns + v3 import ledger)', async () => {
+  it('also upgrades a v1 snapshot on the staged copy (v2 counter columns + v3 import ledger + v4 cloud remarks)', async () => {
     const sourceDir = tempDir('auth-mirror-v1-source-')
     const legacy = createLegacyDatabase(join(sourceDir, 'auth-platform.db'), { schemaMeta: '1', counterColumns: false })
     seedLegacyDatabase(legacy, {
@@ -717,7 +781,7 @@ describe('mirror import — old schema migration', () => {
       const currentSummary = { totalCodes: 2, availableCodes: 1, assignedCodes: 1, pidCount: 1, auditCount: 3, importBatchCount: 1 }
       expect(data.incoming.schemaVersion).toBe(1)
       expect(data.incoming.summary).toEqual(incomingSummary)
-      expect(data.warnings.join(' ')).toMatch(/schema v1.*v3/)
+      expect(data.warnings.join(' ')).toMatch(/schema v1.*v4/)
       const imported = await importRequest(app, cookie, data.previewId)
       expect(imported.statusCode).toBe(200)
       expect(imported.json().data.current).toMatchObject({ schemaVersion: 1, summary: currentSummary })
@@ -725,10 +789,71 @@ describe('mirror import — old schema migration', () => {
       expect(columns).toContain('target_count')
       expect(columns).toContain('note')
       expect(target.db.raw.prepare('SELECT COUNT(*) count FROM import_batches WHERE legacy=1').get()).toEqual({ count: 1 })
-      expect(target.db.raw.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get()).toEqual({ value: '3' })
-      expect(target.db.raw.prepare("SELECT version FROM schema_migrations WHERE status='applied' ORDER BY version").all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }])
-      expect(readSchemaVersionFromFile(join(targetDir, 'auth-platform.db'))).toBe(3)
+      expect(target.db.raw.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get()).toEqual({ value: '4' })
+      expect(target.db.raw.prepare("SELECT version FROM schema_migrations WHERE status='applied' ORDER BY version").all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }])
+      expect(target.db.raw.prepare('SELECT COUNT(*) count FROM cloud_pid_remarks').get()).toEqual({ count: 0 })
+      expect(readSchemaVersionFromFile(join(targetDir, 'auth-platform.db'))).toBe(4)
       expect(activeArchives(targetDir)).toEqual([])
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('previews and imports a v3 package without cloud remark tables (CORE_TABLES stays legacy-only) and creates the v4 schema on the staged copy', async () => {
+    const sourceDir = tempDir('auth-mirror-v3-source-')
+    const dbPath = join(sourceDir, 'auth-platform.db')
+    const raw = createLegacyDatabase(dbPath, { schemaMeta: '2', counterColumns: true })
+    seedLegacyDatabase(raw, {
+      codes: [{ id: 1, pid: 'V3', did: 'V3D1', license: 'V3L1', sourceBatch: 'V3-B', status: 'available' }],
+      imported: [{ id: 1, entityId: 1, pid: 'V3', did: 'V3D1', createdAt: '2026-09-01 10:00:00' }],
+      otherAudit: [{ id: 2, action: 'assigned', entityId: 1, pid: 'V3', did: 'V3D1', message: 'V3 分配', createdAt: '2026-09-02 10:00:00' }],
+    })
+    MIGRATIONS.find((migration) => migration.version === 3)!.up(raw)
+    raw.prepare("UPDATE schema_meta SET value='3' WHERE key='schema_version'").run()
+    // A genuine v3 database has no v4 objects at all.
+    expect(listUserTables(raw)).not.toContain('cloud_pid_remarks')
+    expect(raw.prepare("SELECT name FROM sqlite_master WHERE type='view' AND name='effective_pid_remarks'").get()).toBeUndefined()
+    raw.close()
+    expect(readSchemaVersionFromFile(dbPath)).toBe(3)
+    const pkg = buildSnapshotPackage({ workDir: tempDir('auth-mirror-v3-work-'), databasePath: dbPath, archiveDir: undefined, generatedAt: '2026-12-28T08:00:00.000Z' })
+    expect(pkg.manifest.schemaVersion).toBe(3)
+
+    const targetDir = tempDir('auth-mirror-v3-target-')
+    const target = seedMirrorTarget(targetDir)
+    const config = baseConfig(targetDir)
+    const app = await buildApp(config, target.db)
+    try {
+      const cookie = await login(app, config)
+      const preview = await previewRequest(app, cookie, pkg.buffer)
+      expect(preview.statusCode).toBe(200)
+      const data = preview.json().data
+      expect(data.incoming.schemaVersion).toBe(3)
+      expect(data.incoming.summary).toEqual({ totalCodes: 1, availableCodes: 1, assignedCodes: 0, pidCount: 1, auditCount: 2, importBatchCount: 1 })
+      expect(data.warnings[0]).toBe('将清除本地全部数据')
+      expect(data.warnings.join(' ')).toMatch(/schema v3 已升级到 v4/)
+      const stagedMain = join(targetDir, 'mirror-staging', data.previewId, 'main.db')
+      expect(readSchemaVersionFromFile(stagedMain)).toBe(4)
+      const stagedDb = new DatabaseSync(stagedMain, { readOnly: true })
+      try {
+        expect(listUserTables(stagedDb)).toEqual(expect.arrayContaining(['cloud_pid_remarks', 'cloud_pid_remarks_meta']))
+        expect(stagedDb.prepare('SELECT id,version,item_count FROM cloud_pid_remarks_meta').all()).toEqual([{ id: 1, version: null, item_count: 0 }])
+        expect(stagedDb.prepare("SELECT name FROM sqlite_master WHERE type='view' AND name='effective_pid_remarks'").get()).toEqual({ name: 'effective_pid_remarks' })
+      } finally { stagedDb.close() }
+      // Preview never touches the live target.
+      expect(readSchemaVersionFromFile(join(targetDir, 'auth-platform.db'))).toBe(4)
+      expect(target.db.raw.prepare('SELECT did FROM auth_codes').all()).toEqual([{ did: 'D9' }])
+
+      const imported = await importRequest(app, cookie, data.previewId)
+      expect(imported.statusCode).toBe(200)
+      expect(imported.json().data.current).toMatchObject({
+        snapshotId: pkg.manifest.snapshotId, schemaVersion: 3,
+        summary: { totalCodes: 1, availableCodes: 1, assignedCodes: 0, pidCount: 1, auditCount: 2, importBatchCount: 1 },
+      })
+      expect(target.db.raw.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get()).toEqual({ value: '4' })
+      expect(target.db.raw.prepare('SELECT COUNT(*) count FROM cloud_pid_remarks').get()).toEqual({ count: 0 })
+      expect(target.db.raw.prepare('SELECT id,version,item_count FROM cloud_pid_remarks_meta').all()).toEqual([{ id: 1, version: null, item_count: 0 }])
+      expect(target.db.raw.prepare('SELECT pid,did FROM auth_codes').all()).toEqual([{ pid: 'V3', did: 'V3D1' }])
+      expect(target.db.raw.prepare('SELECT COUNT(*) count FROM import_batches WHERE legacy=1').get()).toEqual({ count: 1 })
     } finally {
       await app.close()
     }

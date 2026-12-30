@@ -68,15 +68,15 @@ function createLegacyFixture(dir: string, options: { schemaMeta?: string | null;
 }
 
 describe('versioned database migrations', () => {
-  it('auto-migrates a v2 database to v3, backfills legacy batches, keeps old rows intact and is idempotent', () => {
+  it('auto-migrates a v2 database to v4, backfills legacy batches, keeps old rows intact and is idempotent', () => {
     const dir = tempDir()
     const { path, before } = createLegacyFixture(dir)
     expect(getMigrationStatus(path, { dataDir: dir })).toMatchObject({ exists: true, schemaVersion: 2, detectedVersion: 2, effectiveVersion: 2, appliedVersions: [] })
-    expect(getMigrationStatus(path, { dataDir: dir }).pending.map((item) => item.version)).toEqual([3])
+    expect(getMigrationStatus(path, { dataDir: dir }).pending.map((item) => item.version)).toEqual([3, 4])
 
     const database = new Database(path, { dataDir: dir })
     const outcome = database.migration!
-    expect(outcome).toMatchObject({ fromVersion: 2, toVersion: 3, applied: [3], seeded: [1, 2] })
+    expect(outcome).toMatchObject({ fromVersion: 2, toVersion: 4, applied: [3, 4], seeded: [1, 2] })
     expect(outcome.backupPath).toBeTruthy()
     database.close()
 
@@ -86,14 +86,16 @@ describe('versioned database migrations', () => {
 
     withRaw(path, (db) => {
       // schema / ledger
-      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('3')
-      expect(listTables(db)).toEqual(expect.arrayContaining(['schema_migrations', 'import_batches', 'import_batch_runs', 'import_batch_rows']))
+      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('4')
+      expect(listTables(db)).toEqual(expect.arrayContaining(['schema_migrations', 'import_batches', 'import_batch_runs', 'import_batch_rows', 'cloud_pid_remarks', 'cloud_pid_remarks_meta']))
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type='view' AND name='effective_pid_remarks'").get()).toEqual({ name: 'effective_pid_remarks' })
       const ledger = db.prepare('SELECT version,name,checksum,status,backup_path,error_message FROM schema_migrations ORDER BY version').all() as { version: number; name: string; checksum: string; status: string; backup_path: string | null; error_message: string | null }[]
-      expect(ledger.map((row) => [row.version, row.status])).toEqual([[1, 'applied'], [2, 'applied'], [3, 'applied']])
+      expect(ledger.map((row) => [row.version, row.status])).toEqual([[1, 'applied'], [2, 'applied'], [3, 'applied'], [4, 'applied']])
       expect(ledger.map((row) => row.checksum)).toEqual(MIGRATIONS.map((migration) => migration.checksum))
       expect(ledger[0].backup_path).toBeNull()
       expect(ledger[1].backup_path).toBeNull()
       expect(ledger[2].backup_path).toBe(backupPath)
+      expect(ledger[3].backup_path).toBe(backupPath)
 
       // old tables/data untouched (including audit_logs imported rows)
       expect(legacyTablesDigest(db)).toEqual(before)
@@ -137,14 +139,15 @@ describe('versioned database migrations', () => {
 
     // Migration log append-only text file records backup + success.
     const log = readFileSync(join(dir, 'migration.log'), 'utf8')
-    expect(log).toContain('pre-migration backup created from=v2 pending=[v3]')
+    expect(log).toContain('pre-migration backup created from=v2 pending=[v3,v4]')
     expect(log).toContain(`migration applied v3 import-ledger`)
+    expect(log).toContain(`migration applied v4 cloud-pid-remarks`)
     expect(log).toContain(backupPath)
 
     // Re-open: no pending migration, no extra backup, no duplicate backfill.
     const backupCount = readdirSync(join(dir, 'backups')).length
     const second = new Database(path, { dataDir: dir })
-    expect(second.migration).toMatchObject({ fromVersion: 3, toVersion: 3, applied: [], seeded: [], backupPath: null })
+    expect(second.migration).toMatchObject({ fromVersion: 4, toVersion: 4, applied: [], seeded: [], backupPath: null })
     second.close()
     expect(readdirSync(join(dir, 'backups')).length).toBe(backupCount)
 
@@ -152,12 +155,82 @@ describe('versioned database migrations', () => {
       expect((db.prepare('SELECT COUNT(*) count FROM import_batches').get() as { count: number }).count).toBe(3)
       expect((db.prepare('SELECT COUNT(*) count FROM import_batch_runs').get() as { count: number }).count).toBe(3)
       expect((db.prepare('SELECT COUNT(*) count FROM import_batch_rows').get() as { count: number }).count).toBe(5)
-      expect((db.prepare('SELECT COUNT(*) count FROM schema_migrations').get() as { count: number }).count).toBe(3)
+      expect((db.prepare('SELECT COUNT(*) count FROM schema_migrations').get() as { count: number }).count).toBe(4)
       expect(legacyTablesDigest(db)).toEqual(before)
     })
 
     const status = getMigrationStatus(path, { dataDir: dir })
-    expect(status).toMatchObject({ schemaVersion: LATEST_SCHEMA_VERSION, detectedVersion: 3, effectiveVersion: 3, appliedVersions: [1, 2, 3], pending: [], checksumErrors: [], backups: [backupPath.split('\\').pop()!.split('/').pop()!] })
+    expect(status).toMatchObject({ schemaVersion: LATEST_SCHEMA_VERSION, detectedVersion: 4, effectiveVersion: 4, appliedVersions: [1, 2, 3, 4], pending: [], checksumErrors: [], backups: [backupPath.split('\\').pop()!.split('/').pop()!] })
+  })
+
+  it('upgrades a v3 database to v4: adds the cloud remark tables, the effective view and a meta row while preserving old data', () => {
+    const dir = tempDir()
+    const { path, before } = createLegacyFixture(dir)
+    // Turn the legacy v2 fixture into a realistic v3 database: import ledger present, schema_meta = 3, no ledger rows yet.
+    withRaw(path, (db) => {
+      MIGRATIONS.find((migration) => migration.version === 3)!.up(db)
+      db.prepare("UPDATE schema_meta SET value='3' WHERE key='schema_version'").run()
+    })
+    expect(getMigrationStatus(path, { dataDir: dir })).toMatchObject({
+      schemaVersion: 3, detectedVersion: 3, effectiveVersion: 3, appliedVersions: [],
+      pending: [{ version: 4, name: 'cloud-pid-remarks' }],
+    })
+
+    const database = new Database(path, { dataDir: dir })
+    const outcome = database.migration!
+    expect(outcome).toMatchObject({ fromVersion: 3, toVersion: 4, applied: [4], seeded: [1, 2, 3] })
+    expect(outcome.backupPath).toMatch(/pre-migration-v3-\d{8}-\d{6}(-\d+)?\.db$/)
+    database.close()
+
+    withRaw(path, (db) => {
+      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('4')
+      expect(listTables(db)).toEqual(expect.arrayContaining(['cloud_pid_remarks', 'cloud_pid_remarks_meta']))
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type='view' AND name='effective_pid_remarks'").get()).toEqual({ name: 'effective_pid_remarks' })
+      expect(db.prepare('SELECT id,version,last_attempt_at,last_success_at,last_error,item_count,updated_at FROM cloud_pid_remarks_meta').all()).toEqual([
+        { id: 1, version: null, last_attempt_at: null, last_success_at: null, last_error: null, item_count: 0, updated_at: null },
+      ])
+      expect((db.prepare('SELECT COUNT(*) count FROM cloud_pid_remarks').get() as { count: number }).count).toBe(0)
+      // Existing data (including backfilled import batches) is untouched.
+      expect(legacyTablesDigest(db)).toEqual(before)
+      expect((db.prepare('SELECT COUNT(*) count FROM import_batches').get() as { count: number }).count).toBe(3)
+      expect((db.prepare('SELECT COUNT(*) count FROM import_batch_rows').get() as { count: number }).count).toBe(5)
+      const ledger = db.prepare('SELECT version,status,backup_path FROM schema_migrations ORDER BY version').all() as { version: number; status: string; backup_path: string | null }[]
+      expect(ledger.map((row) => [row.version, row.status])).toEqual([[1, 'applied'], [2, 'applied'], [3, 'applied'], [4, 'applied']])
+      expect(ledger.slice(0, 3).every((row) => row.backup_path === null)).toBe(true)
+      expect(ledger[3].backup_path).toBe(outcome.backupPath)
+
+      // View semantics: cloud wins, local remains as fallback when no cloud row exists.
+      db.prepare("INSERT INTO pid_metadata(pid,remark,updated_at) VALUES('VIEW-LOCAL','本地备注','2026-12-01 00:00:00')").run()
+      db.prepare("INSERT INTO pid_metadata(pid,remark,updated_at) VALUES('VIEW-SHARED','被云端覆盖','2026-12-01 00:00:00')").run()
+      db.prepare("INSERT INTO cloud_pid_remarks(pid,remark,updated_at) VALUES('VIEW-SHARED','云端备注','2026-12-02 00:00:00')").run()
+      db.prepare("INSERT INTO cloud_pid_remarks(pid,remark,updated_at) VALUES('VIEW-CLOUD','仅云端','2026-12-02 00:00:00')").run()
+      expect(db.prepare("SELECT pid,remark,source FROM effective_pid_remarks WHERE pid IN ('VIEW-LOCAL','VIEW-SHARED','VIEW-CLOUD') ORDER BY pid").all()).toEqual([
+        { pid: 'VIEW-CLOUD', remark: '仅云端', source: 'cloud' },
+        { pid: 'VIEW-LOCAL', remark: '本地备注', source: 'local' },
+        { pid: 'VIEW-SHARED', remark: '云端备注', source: 'cloud' },
+      ])
+      expect(db.prepare("SELECT COUNT(*) count FROM effective_pid_remarks WHERE pid='VIEW-SHARED'").get()).toEqual({ count: 1 })
+    })
+
+    // Backup is the pre-migration v3 snapshot (no v4 tables/view).
+    withRaw(outcome.backupPath!, (db) => {
+      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('3')
+      expect(listTables(db)).not.toContain('cloud_pid_remarks')
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type='view' AND name='effective_pid_remarks'").get()).toBeUndefined()
+      expect(legacyTablesDigest(db)).toEqual(before)
+    })
+    const log = readFileSync(join(dir, 'migration.log'), 'utf8')
+    expect(log).toContain('pre-migration backup created from=v3 pending=[v4]')
+    expect(log).toContain('migration applied v4 cloud-pid-remarks')
+
+    // Re-opening is a no-op: no pending migration, no extra backup.
+    const backupCount = readdirSync(join(dir, 'backups')).length
+    const second = new Database(path, { dataDir: dir })
+    expect(second.migration).toMatchObject({ fromVersion: 4, toVersion: 4, applied: [], seeded: [], backupPath: null })
+    second.close()
+    expect(readdirSync(join(dir, 'backups')).length).toBe(backupCount)
+    const status = getMigrationStatus(path, { dataDir: dir })
+    expect(status).toMatchObject({ schemaVersion: 4, detectedVersion: 4, effectiveVersion: 4, appliedVersions: [1, 2, 3, 4], pending: [], checksumErrors: [] })
   })
 
   it('refuses to open when an applied migration checksum was tampered with', () => {
@@ -204,14 +277,14 @@ describe('versioned database migrations', () => {
 
     // Retry succeeds; the failed attempt stays in the ledger as history next to the applied row.
     const retry = new Database(path, { dataDir: dir })
-    expect(retry.migration).toMatchObject({ fromVersion: 2, toVersion: 3, applied: [3], seeded: [] })
+    expect(retry.migration).toMatchObject({ fromVersion: 2, toVersion: 4, applied: [3, 4], seeded: [] })
     retry.close()
     withRaw(path, (db) => {
-      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('3')
+      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('4')
       expect(legacyTablesDigest(db)).toEqual(before)
       expect((db.prepare('SELECT COUNT(*) count FROM import_batches').get() as { count: number }).count).toBe(3)
       const ledger = db.prepare('SELECT version,status FROM schema_migrations ORDER BY id').all() as { version: number; status: string }[]
-      expect(ledger.map((row) => [row.version, row.status])).toEqual([[1, 'applied'], [2, 'applied'], [3, 'failed'], [3, 'applied']])
+      expect(ledger.map((row) => [row.version, row.status])).toEqual([[1, 'applied'], [2, 'applied'], [3, 'failed'], [3, 'applied'], [4, 'applied']])
     })
   })
 
@@ -238,7 +311,7 @@ describe('versioned database migrations', () => {
 
     // After fixing the environment, the next open migrates and backfills normally.
     const retry = new Database(path, { dataDir: dir })
-    expect(retry.migration).toMatchObject({ fromVersion: 2, toVersion: 3, applied: [3] })
+    expect(retry.migration).toMatchObject({ fromVersion: 2, toVersion: 4, applied: [3, 4] })
     expect(retry.migration!.backupPath).toBeTruthy()
     retry.close()
     withRaw(path, (db) => {
@@ -248,24 +321,30 @@ describe('versioned database migrations', () => {
     })
   })
 
-  it('creates a fresh v3 database through v1 → v2 → v3 without backups and reopens without migrating again', () => {
+  it('creates a fresh v4 database through v1 → v2 → v3 → v4 without backups and reopens without migrating again', () => {
     const dir = tempDir()
     const path = join(dir, 'fresh.db')
     const database = new Database(path, { dataDir: dir })
-    expect(database.migration).toMatchObject({ fromVersion: 0, toVersion: 3, applied: [1, 2, 3], seeded: [], backupPath: null })
+    expect(database.migration).toMatchObject({ fromVersion: 0, toVersion: 4, applied: [1, 2, 3, 4], seeded: [], backupPath: null })
     database.close()
 
     expect(existsSync(join(dir, 'backups'))).toBe(false)
     expect(existsSync(join(dir, 'migration.log'))).toBe(true)
     expect(readFileSync(join(dir, 'migration.log'), 'utf8')).toContain('migration applied v3 import-ledger')
+    expect(readFileSync(join(dir, 'migration.log'), 'utf8')).toContain('migration applied v4 cloud-pid-remarks')
 
     withRaw(path, (db) => {
-      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('3')
-      expect(listTables(db)).toEqual(expect.arrayContaining(['auth_codes', 'audit_logs', 'pid_metadata', 'pid_distribution_controls', 'production_counters', 'schema_migrations', 'import_batches', 'import_batch_runs', 'import_batch_rows']))
+      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('4')
+      expect(listTables(db)).toEqual(expect.arrayContaining(['auth_codes', 'audit_logs', 'pid_metadata', 'pid_distribution_controls', 'production_counters', 'schema_migrations', 'import_batches', 'import_batch_runs', 'import_batch_rows', 'cloud_pid_remarks', 'cloud_pid_remarks_meta']))
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type='view' AND name='effective_pid_remarks'").get()).toEqual({ name: 'effective_pid_remarks' })
+      expect(db.prepare('SELECT id,version,last_attempt_at,last_success_at,last_error,item_count,updated_at FROM cloud_pid_remarks_meta').all()).toEqual([
+        { id: 1, version: null, last_attempt_at: null, last_success_at: null, last_error: null, item_count: 0, updated_at: null },
+      ])
+      expect((db.prepare('SELECT COUNT(*) count FROM cloud_pid_remarks').get() as { count: number }).count).toBe(0)
       expect((db.prepare('PRAGMA table_info(production_counters)').all() as { name: string }[]).map((column) => column.name)).toEqual(expect.arrayContaining(['target_count', 'note']))
       expect((db.prepare('SELECT COUNT(*) count FROM import_batches').get() as { count: number }).count).toBe(0)
       const ledger = db.prepare('SELECT version,status,checksum FROM schema_migrations ORDER BY version').all() as { version: number; status: string; checksum: string }[]
-      expect(ledger.map((row) => [row.version, row.status])).toEqual([[1, 'applied'], [2, 'applied'], [3, 'applied']])
+      expect(ledger.map((row) => [row.version, row.status])).toEqual([[1, 'applied'], [2, 'applied'], [3, 'applied'], [4, 'applied']])
       expect(ledger.map((row) => row.checksum)).toEqual(MIGRATIONS.map((migration) => migration.checksum))
       // v1 defaults match the historical schema; v2 added working columns.
       db.prepare("INSERT INTO production_counters(pid,count,target_count,note,active) VALUES('P1',0,5,'测试',0)").run()
@@ -275,7 +354,7 @@ describe('versioned database migrations', () => {
     })
 
     const second = new Database(path, { dataDir: dir })
-    expect(second.migration).toMatchObject({ fromVersion: 3, toVersion: 3, applied: [], seeded: [], backupPath: null })
+    expect(second.migration).toMatchObject({ fromVersion: 4, toVersion: 4, applied: [], seeded: [], backupPath: null })
     second.close()
     expect(existsSync(join(dir, 'backups'))).toBe(false)
   })
@@ -289,11 +368,11 @@ describe('versioned database migrations', () => {
     const beforeA = legacyTablesDigest(rawA)
     rawA.close()
     const migratedA = new Database(pathA, { dataDir: dirA })
-    expect(migratedA.migration).toMatchObject({ fromVersion: 2, toVersion: 3, applied: [3], seeded: [1, 2] })
+    expect(migratedA.migration).toMatchObject({ fromVersion: 2, toVersion: 4, applied: [3, 4], seeded: [1, 2] })
     expect(migratedA.migration!.backupPath).toMatch(/pre-migration-v2-/)
     migratedA.close()
     withRaw(pathA, (db) => {
-      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('3')
+      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('4')
       expect(legacyTablesDigest(db)).toEqual(beforeA)
       expect((db.prepare('SELECT COUNT(*) count FROM import_batches').get() as { count: number }).count).toBe(3)
     })
@@ -307,11 +386,11 @@ describe('versioned database migrations', () => {
     const beforeB = legacyTablesDigest(rawB)
     rawB.close()
     const migratedB = new Database(pathB, { dataDir: dirB })
-    expect(migratedB.migration).toMatchObject({ fromVersion: 1, toVersion: 3, applied: [2, 3], seeded: [1] })
+    expect(migratedB.migration).toMatchObject({ fromVersion: 1, toVersion: 4, applied: [2, 3, 4], seeded: [1] })
     expect(migratedB.migration!.backupPath).toMatch(/pre-migration-v1-/)
     migratedB.close()
     withRaw(pathB, (db) => {
-      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('3')
+      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('4')
       expect((db.prepare('PRAGMA table_info(production_counters)').all() as { name: string }[]).map((column) => column.name)).toEqual(expect.arrayContaining(['target_count', 'note']))
       // Existing counter row keeps its old values and gains documented defaults for the new columns.
       expect(db.prepare("SELECT pid,count,target_count,note,active,started_at,updated_at FROM production_counters WHERE pid='OLD'").get())
@@ -320,7 +399,7 @@ describe('versioned database migrations', () => {
       for (const table of ['auth_codes', 'audit_logs', 'pid_metadata', 'pid_distribution_controls']) expect(afterB[table], table).toEqual(beforeB[table])
       expect((db.prepare('SELECT COUNT(*) count FROM import_batches').get() as { count: number }).count).toBe(3)
       const ledger = db.prepare('SELECT version,status FROM schema_migrations ORDER BY version').all() as { version: number; status: string }[]
-      expect(ledger.map((row) => [row.version, row.status])).toEqual([[1, 'applied'], [2, 'applied'], [3, 'applied']])
+      expect(ledger.map((row) => [row.version, row.status])).toEqual([[1, 'applied'], [2, 'applied'], [3, 'applied'], [4, 'applied']])
     })
   })
 
@@ -339,7 +418,8 @@ describe('versioned database migrations', () => {
     // counts from the copied snapshot instead of pinning a historical count, while still asserting
     // the legacy baseline (297 auth codes, 22 old imported rows, 2 legacy batches) is intact.
     const sourceStatus = getMigrationStatus(path, { dataDir: dir })
-    const alreadyMigrated = sourceStatus.effectiveVersion === LATEST_SCHEMA_VERSION
+    const sourceVersion = sourceStatus.effectiveVersion
+    const alreadyMigrated = sourceVersion === LATEST_SCHEMA_VERSION
     const before = withRaw(path, (db) => {
       const authCount = (db.prepare('SELECT COUNT(*) count FROM auth_codes').get() as { count: number }).count
       const auditCount = (db.prepare('SELECT COUNT(*) count FROM audit_logs').get() as { count: number }).count
@@ -352,9 +432,13 @@ describe('versioned database migrations', () => {
 
     const database = new Database(path, { dataDir: dir })
     if (alreadyMigrated) {
-      expect(database.migration).toMatchObject({ fromVersion: 3, toVersion: 3, applied: [], seeded: [], backupPath: null })
+      expect(database.migration).toMatchObject({ fromVersion: 4, toVersion: 4, applied: [], seeded: [], backupPath: null })
     } else {
-      expect(database.migration).toMatchObject({ fromVersion: 2, toVersion: 3, applied: [3], seeded: [1, 2] })
+      const pendingVersions = MIGRATIONS.filter((migration) => migration.version > sourceVersion).map((migration) => migration.version)
+      const seededVersions = MIGRATIONS
+        .filter((migration) => migration.version <= sourceVersion && !sourceStatus.appliedVersions.includes(migration.version))
+        .map((migration) => migration.version)
+      expect(database.migration).toMatchObject({ fromVersion: sourceVersion, toVersion: LATEST_SCHEMA_VERSION, applied: pendingVersions, seeded: seededVersions })
     }
     database.close()
 
@@ -387,18 +471,27 @@ describe('versioned database migrations', () => {
       expect((db.prepare("SELECT COUNT(*) count FROM import_batch_rows WHERE outcome='inserted' AND reason='历史导入记录' AND record_id IS NOT NULL").get() as { count: number }).count).toBe(22)
 
       const ledger = db.prepare('SELECT version,status FROM schema_migrations ORDER BY version').all() as { version: number; status: string }[]
-      expect(ledger.map((row) => row.status)).toEqual(['applied', 'applied', 'applied'])
-      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('3')
+      expect(ledger.map((row) => row.version)).toEqual(MIGRATIONS.map((migration) => migration.version))
+      expect(ledger.every((row) => row.status === 'applied')).toBe(true)
+      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe(String(LATEST_SCHEMA_VERSION))
+      // v4 cloud tables and the effective-view are present after upgrading the live copy (old remarks stay local).
+      expect(listTables(db)).toEqual(expect.arrayContaining(['cloud_pid_remarks', 'cloud_pid_remarks_meta']))
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type='view' AND name='effective_pid_remarks'").get()).toEqual({ name: 'effective_pid_remarks' })
+      expect(db.prepare('SELECT id,item_count FROM cloud_pid_remarks_meta').all()).toEqual([{ id: 1, item_count: 0 }])
     })
 
     if (!alreadyMigrated) {
-      // Backup is the pre-migration v2 snapshot of the real data.
+      // Backup is the pre-migration snapshot of the real data at its source schema version.
       const backups = readdirSync(join(dir, 'backups'))
       expect(backups).toHaveLength(1)
-      expect(backups[0]).toMatch(/^pre-migration-v2-\d{8}-\d{6}(-\d+)?\.db$/)
+      expect(backups[0]).toMatch(new RegExp(`^pre-migration-v${sourceVersion}-\\d{8}-\\d{6}(-\\d+)?\\.db$`))
       withRaw(join(dir, 'backups', backups[0]), (db) => {
-        expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('2')
-        expect(listTables(db)).not.toContain('import_batches')
+        expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe(String(sourceVersion))
+        if (sourceVersion < 3) expect(listTables(db)).not.toContain('import_batches')
+        if (sourceVersion < 4) {
+          expect(listTables(db)).not.toContain('cloud_pid_remarks')
+          expect(db.prepare("SELECT name FROM sqlite_master WHERE type='view' AND name='effective_pid_remarks'").get()).toBeUndefined()
+        }
         expect((db.prepare('SELECT COUNT(*) count FROM auth_codes').get() as { count: number }).count).toBe(before.authCount)
         expect((db.prepare('SELECT COUNT(*) count FROM audit_logs').get() as { count: number }).count).toBe(before.auditCount)
         expect(legacyTablesDigest(db)).toEqual(before.digest)
@@ -500,17 +593,17 @@ describe('versioned database migrations', () => {
     const dir = tempDir()
     const { path } = createLegacyFixture(dir, { schemaMeta: '2', counterColumns: false })
     const migrated = new Database(path, { dataDir: dir })
-    // Structure detection wins over the stale metadata: v2 (ALTER) and v3 still run, loudly logged as seeded v1.
-    expect(migrated.migration).toMatchObject({ fromVersion: 1, toVersion: 3, applied: [2, 3], seeded: [1] })
+    // Structure detection wins over the stale metadata: v2 (ALTER), v3 and v4 still run, loudly logged as seeded v1.
+    expect(migrated.migration).toMatchObject({ fromVersion: 1, toVersion: 4, applied: [2, 3, 4], seeded: [1] })
     expect(migrated.migration!.backupPath).toMatch(/pre-migration-v1-/)
     migrated.close()
     withRaw(path, (db) => {
-      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('3')
+      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('4')
       expect((db.prepare('PRAGMA table_info(production_counters)').all() as { name: string }[]).map((column) => column.name)).toEqual(expect.arrayContaining(['target_count', 'note']))
       // Old counter row kept; default target_count filled in by SQLite for the added column.
       expect(db.prepare("SELECT pid,count,target_count,note,active FROM production_counters WHERE pid='P1'").get()).toMatchObject({ pid: 'P1', count: 2, target_count: 1, note: '', active: 1 })
       const ledger = db.prepare('SELECT version,status FROM schema_migrations ORDER BY version').all() as { version: number; status: string }[]
-      expect(ledger.map((row) => [row.version, row.status])).toEqual([[1, 'applied'], [2, 'applied'], [3, 'applied']])
+      expect(ledger.map((row) => [row.version, row.status])).toEqual([[1, 'applied'], [2, 'applied'], [3, 'applied'], [4, 'applied']])
       expect((db.prepare('SELECT COUNT(*) count FROM import_batches').get() as { count: number }).count).toBe(3)
       expect((db.prepare('SELECT COUNT(*) count FROM audit_logs').get() as { count: number }).count).toBe(7)
     })
@@ -528,7 +621,7 @@ describe('versioned database migrations', () => {
     const statusBefore = cli(['status', '--db', path, '--data-dir', dir, '--json'])
     expect(statusBefore.status, statusBefore.stderr).toBe(0)
     const parsedBefore = JSON.parse(statusBefore.stdout)
-    expect(parsedBefore).toMatchObject({ exists: true, schemaVersion: 2, effectiveVersion: 2, appliedVersions: [], pending: [{ version: 3, name: 'import-ledger' }] })
+    expect(parsedBefore).toMatchObject({ exists: true, schemaVersion: 2, effectiveVersion: 2, appliedVersions: [], pending: [{ version: 3, name: 'import-ledger' }, { version: 4, name: 'cloud-pid-remarks' }] })
     expect(parsedBefore.ledger).toEqual([])
     // status is read-only: it must not migrate, create a ledger or write backups.
     withRaw(path, (db) => expect(listTables(db)).not.toContain('schema_migrations'))
@@ -537,11 +630,11 @@ describe('versioned database migrations', () => {
     const migrated = cli(['migrate', '--db', path, '--data-dir', dir, '--json'])
     expect(migrated.status, migrated.stderr).toBe(0)
     const parsedMigrated = JSON.parse(migrated.stdout)
-    expect(parsedMigrated).toMatchObject({ ok: true, fromVersion: 2, toVersion: 3, applied: [3], seeded: [1, 2] })
+    expect(parsedMigrated).toMatchObject({ ok: true, fromVersion: 2, toVersion: 4, applied: [3, 4], seeded: [1, 2] })
     expect(parsedMigrated.backupPath).toContain('pre-migration-v2-')
 
     const statusAfter = JSON.parse(cli(['status', '--db', path, '--data-dir', dir, '--json']).stdout)
-    expect(statusAfter).toMatchObject({ schemaVersion: 3, effectiveVersion: 3, appliedVersions: [1, 2, 3], pending: [], checksumErrors: [] })
+    expect(statusAfter).toMatchObject({ schemaVersion: 4, effectiveVersion: 4, appliedVersions: [1, 2, 3, 4], pending: [], checksumErrors: [] })
     expect(statusAfter.backups).toEqual([parsedMigrated.backupPath.split(/[\\/]/).pop()])
 
     // Restore the pre-migration backup without --force: the cleanly closed DB has no WAL/SHM files.
@@ -557,10 +650,11 @@ describe('versioned database migrations', () => {
       expect(listTables(db)).not.toContain('import_batches')
       expect(legacyTablesDigest(db)).toEqual(before)
     })
-    // The safety backup is a v3 snapshot of the state right before restore.
+    // The safety backup is a v4 snapshot of the state right before restore.
     withRaw(parsedRestored.safetyBackup, (db) => {
-      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('3')
+      expect((db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('4')
       expect((db.prepare('SELECT COUNT(*) count FROM import_batches').get() as { count: number }).count).toBe(3)
+      expect((db.prepare('SELECT COUNT(*) count FROM cloud_pid_remarks_meta').get() as { count: number }).count).toBe(1)
     })
 
     // Restoring an invalid file fails before touching the target, and a new migration run works again.
@@ -572,7 +666,7 @@ describe('versioned database migrations', () => {
     expect((withRaw(path, (db) => db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get()) as { value: string }).value).toBe('2')
     const remigrated = cli(['migrate', '--db', path, '--data-dir', dir, '--json'])
     expect(remigrated.status, remigrated.stderr).toBe(0)
-    expect(JSON.parse(remigrated.stdout)).toMatchObject({ fromVersion: 2, toVersion: 3, applied: [3] })
+    expect(JSON.parse(remigrated.stdout)).toMatchObject({ fromVersion: 2, toVersion: 4, applied: [3, 4] })
     const finalLog = readFileSync(join(dir, 'migration.log'), 'utf8')
     expect(finalLog).toContain('INFO restore backup=')
   })

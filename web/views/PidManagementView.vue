@@ -8,9 +8,9 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ContentCard from '../components/ContentCard.vue'
 import PageHeader from '../components/PageHeader.vue'
 import StatePanel from '../components/StatePanel.vue'
-import { errorDetails, errorMessage, exportsApi, pidsApi } from '../api'
+import { deviceRemarksApi, errorDetails, errorMessage, exportsApi, pidsApi } from '../api'
 import type { ApplyAuthorizationResult } from '../api/pidsApi'
-import type { PidItem } from '../api/types'
+import type { DeviceRemarksPullStatus, PidItem } from '../api/types'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import { toast } from '../composables/useToast'
 import { session } from '../stores/session'
@@ -55,7 +55,8 @@ async function load(): Promise<void> {
     items.value = data.items
     total.value = data.total
     error.value = ''
-    if (editingPid.value && !remarkSaving.value && !items.value.some((item) => item.pid === editingPid.value)) {
+    const editingRow = editingPid.value ? items.value.find((item) => item.pid === editingPid.value) : undefined
+    if (editingPid.value && !remarkSaving.value && (!editingRow || editingRow.remarkSource === 'cloud')) {
       editingPid.value = null
       remarkDraft.value = ''
     }
@@ -100,6 +101,7 @@ function refreshList() {
     return
   }
   void load()
+  void loadCloudStatus()
 }
 
 function retryList() {
@@ -107,6 +109,7 @@ function retryList() {
   error.value = ''
   initialLoading.value = !items.value.length
   void load()
+  void loadCloudStatus()
 }
 
 watch(searchInput, (value) => {
@@ -142,7 +145,8 @@ async function focusRemarkInput() {
 }
 
 function startRemarkEdit(row: PidItem) {
-  if (remarkSaving.value) return
+  // Cloud remarks are read-only locally: they can only be changed on the Casdon device-remarks page.
+  if (remarkSaving.value || row.remarkSource === 'cloud') return
   editingPid.value = row.pid
   remarkOriginal = row.remark || ''
   remarkDraft.value = row.remark || ''
@@ -185,6 +189,11 @@ function onRemarkBlur(row: PidItem) {
 
 async function commitRemark(row: PidItem) {
   if (remarkSaving.value || editingPid.value !== row.pid) return
+  if (row.remarkSource === 'cloud') {
+    editingPid.value = null
+    remarkDraft.value = ''
+    return
+  }
   const pid = row.pid
   const next = remarkDraft.value.trim()
   const previous = remarkOriginal
@@ -197,26 +206,59 @@ async function commitRemark(row: PidItem) {
   remarkSaving.value = true
   try {
     const result = await pidsApi.updateRemark(pid, next)
-    const saved = typeof result?.remark === 'string' ? result.remark : next
+    const returnedSource: PidItem['remarkSource'] =
+      result?.remarkSource === 'cloud' || result?.remarkSource === 'local' || result?.remarkSource === 'none'
+        ? result.remarkSource
+        : 'local'
+    const localSaved = typeof result?.localRemark === 'string' ? result.localRemark : next
+    const saved = typeof result?.remark === 'string' ? result.remark : localSaved
     const target = items.value.find((item) => item.pid === pid)
-    if (target) target.remark = saved
+    if (target) {
+      target.remark = saved
+      target.remarkSource = returnedSource
+    }
     if (editingPid.value === pid) {
       editingPid.value = null
       remarkDraft.value = ''
+    }
+    if (returnedSource === 'cloud') {
+      // A concurrent pull shadowed the local fallback: cloud wins and the row becomes read-only.
+      if (saved !== localSaved) toast.warning('云端备注优先，已显示云端备注')
+      else toast.success('备注已保存，云端备注优先')
+      void load()
+      void loadCloudStatus()
+      return
     }
     toast.success('备注已保存', {
       actionLabel: '撤销',
       onAction: async () => {
         const current = items.value.find((item) => item.pid === pid)
+        if (current?.remarkSource === 'cloud') {
+          toast.warning('云端备注优先，无法撤销')
+          return
+        }
         if (current && current.remark !== saved) {
           toast.warning('备注已再次变更，无法撤销')
           return
         }
         try {
-          await pidsApi.updateRemark(pid, previous)
+          const undoResult = await pidsApi.updateRemark(pid, previous)
+          const undoSource: PidItem['remarkSource'] =
+            undoResult?.remarkSource === 'cloud' || undoResult?.remarkSource === 'local' || undoResult?.remarkSource === 'none'
+              ? undoResult.remarkSource
+              : 'local'
           const targetRow = items.value.find((item) => item.pid === pid)
-          if (targetRow) targetRow.remark = previous
-          toast.success('已撤销')
+          if (targetRow) {
+            targetRow.remark = typeof undoResult?.remark === 'string' ? undoResult.remark : previous
+            targetRow.remarkSource = undoSource
+          }
+          if (undoSource === 'cloud') {
+            toast.warning('云端备注优先，已显示云端备注')
+            void load()
+          } else {
+            toast.success('已撤销')
+          }
+          void loadCloudStatus()
         } catch (error) {
           toast.error(errorMessage(error, '撤销失败'))
         }
@@ -227,6 +269,66 @@ async function commitRemark(row: PidItem) {
     toast.error(errorMessage(error, '备注保存失败'))
   } finally {
     remarkSaving.value = false
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Cloud remark sync status                                                   */
+/* -------------------------------------------------------------------------- */
+
+const cloudStatus = ref<DeviceRemarksPullStatus | null>(null)
+const cloudStatusLoading = ref(false)
+const cloudSyncing = ref(false)
+const cloudStatusError = ref('')
+let cloudStatusSeq = 0
+
+const cloudConfigured = computed(() => cloudStatus.value?.configured === true)
+const cloudRunning = computed(() => cloudSyncing.value || cloudStatus.value?.running === true)
+const cloudCanSync = computed(() => cloudConfigured.value && !cloudRunning.value && !cloudStatusLoading.value)
+const cloudSyncLabel = computed(() => (cloudRunning.value ? '拉取中' : '立即拉取'))
+const cloudErrorText = computed(() => cloudStatus.value?.lastError || cloudStatusError.value)
+const cloudErrorShort = computed(() => {
+  const text = cloudErrorText.value
+  return text.length > 72 ? `${text.slice(0, 72)}…` : text
+})
+const cloudLastSyncText = computed(() =>
+  cloudStatus.value?.lastSuccessAt ? formatDateTime(cloudStatus.value.lastSuccessAt) : '尚未同步',
+)
+
+async function loadCloudStatus(): Promise<void> {
+  const seq = ++cloudStatusSeq
+  cloudStatusLoading.value = true
+  try {
+    const data = await deviceRemarksApi.status()
+    if (seq !== cloudStatusSeq || !alive) return
+    cloudStatus.value = data
+    cloudStatusError.value = ''
+  } catch (err) {
+    if (seq !== cloudStatusSeq || !alive) return
+    cloudStatusError.value = errorMessage(err, '云端备注状态加载失败')
+  } finally {
+    if (seq === cloudStatusSeq) cloudStatusLoading.value = false
+  }
+}
+
+async function syncCloudRemarks(): Promise<void> {
+  if (cloudSyncing.value || !cloudConfigured.value) return
+  cloudSyncing.value = true
+  cloudStatusError.value = ''
+  try {
+    const data = await deviceRemarksApi.sync()
+    if (!alive) return
+    if (data?.status) cloudStatus.value = data.status
+    const count = data?.result?.count ?? data?.status?.count ?? 0
+    toast.success(`云端备注已拉取：${count} 条`)
+    await load()
+  } catch (err) {
+    if (!alive) return
+    toast.error(errorMessage(err, '云端备注拉取失败'))
+    // The status endpoint carries the persisted error so the bar can show it inline.
+    await loadCloudStatus()
+  } finally {
+    if (alive) cloudSyncing.value = false
   }
 }
 
@@ -424,9 +526,14 @@ async function onRemarkFileChange(event: Event) {
   try {
     const result = await pidsApi.importRemarks(file)
     if (!alive) return
-    toast.success(`备注导入完成：新增 ${result.created}，更新 ${result.updated}，未变化 ${result.unchanged}`)
+    const cloudHint =
+      typeof result.cloudOverridden === 'number' && result.cloudOverridden > 0
+        ? `，${result.cloudOverridden} 条由云端备注优先`
+        : ''
+    toast.success(`备注导入完成：新增 ${result.created}，更新 ${result.updated}，未变化 ${result.unchanged}${cloudHint}`)
     query.page = 1
     void load()
+    void loadCloudStatus()
   } catch (error) {
     if (!alive) return
     const details = errorDetails(error)
@@ -462,6 +569,7 @@ function showDetails(row: PidItem) {
 
 onMounted(() => {
   void load()
+  void loadCloudStatus()
 })
 
 onBeforeUnmount(() => {
@@ -507,6 +615,37 @@ onBeforeUnmount(() => {
     </PageHeader>
 
     <ContentCard class="pids-surface">
+      <div v-if="cloudConfigured && cloudStatus" class="pids-cloud-bar" data-testid="pids-cloud-bar">
+        <div class="pids-cloud-bar__main">
+          <span class="pids-cloud-bar__icon" aria-hidden="true"><AppIcon name="database" size="sm" /></span>
+          <div class="pids-cloud-bar__text">
+            <div class="pids-cloud-bar__title">
+              <strong>云端备注 {{ cloudStatus.count }} 条</strong>
+              <span class="pids-cloud-bar__hint" title="云端备注优先于本地备注，本地备注仅作兜底">云端备注优先</span>
+            </div>
+            <div class="pids-cloud-bar__meta">
+              <span class="pids-cloud-bar__time numeric">已同步：{{ cloudLastSyncText }}</span>
+              <span
+                v-if="cloudErrorText"
+                class="pids-cloud-bar__error"
+                role="status"
+                :title="cloudErrorText"
+                data-testid="pids-cloud-error"
+              >{{ cloudErrorShort }}</span>
+            </div>
+          </div>
+        </div>
+        <el-button
+          class="pids-cloud-bar__sync"
+          :loading="cloudRunning"
+          :disabled="!cloudCanSync"
+          data-testid="pids-cloud-sync"
+          @click="syncCloudRemarks"
+        >
+          <AppIcon v-if="!cloudRunning" name="refresh" size="sm" />{{ cloudSyncLabel }}
+        </el-button>
+      </div>
+
       <div class="toolbar pids-toolbar" role="search">
         <el-input
           v-model="searchInput"
@@ -601,8 +740,17 @@ onBeforeUnmount(() => {
 
                 <div class="pids-card__remark">
                   <span class="pids-card__label">产品备注</span>
+                  <div
+                    v-if="row.remarkSource === 'cloud'"
+                    class="remark-cloud remark-cloud--card"
+                    :title="`${row.remark} · 云端备注优先，请在 Casdon 设备备注页修改`"
+                    data-testid="pids-cloud-remark"
+                  >
+                    <span class="remark-cloud__text">{{ row.remark }}</span>
+                    <span class="badge badge--accent remark-cloud__badge"><AppIcon name="database" size="xs" />云端</span>
+                  </div>
                   <el-input
-                    v-if="editingPid === row.pid"
+                    v-else-if="editingPid === row.pid"
                     v-model="remarkDraft"
                     class="remark-editor__input"
                     maxlength="200"
@@ -702,8 +850,17 @@ onBeforeUnmount(() => {
                 </el-table-column>
                 <el-table-column label="产品备注" min-width="156">
                   <template #default="{ row }">
+                    <div
+                      v-if="row.remarkSource === 'cloud'"
+                      class="remark-cloud"
+                      :title="`${row.remark} · 云端备注优先，请在 Casdon 设备备注页修改`"
+                      data-testid="pids-cloud-remark"
+                    >
+                      <span class="remark-cloud__text">{{ row.remark }}</span>
+                      <span class="badge badge--accent remark-cloud__badge"><AppIcon name="database" size="xs" />云端</span>
+                    </div>
                     <el-input
-                      v-if="editingPid === row.pid"
+                      v-else-if="editingPid === row.pid"
                       v-model="remarkDraft"
                       class="remark-editor__input"
                       maxlength="200"

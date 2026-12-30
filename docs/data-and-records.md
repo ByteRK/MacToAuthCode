@@ -1,14 +1,14 @@
 # 数据模型与记录
 
-> **文档定位**：数据库 v3 的表结构与约束、分配/审计/生产计数等业务不变量、配置驱动的记录模型、导入批次聚合与回填、归档查询、迁移/恢复语义，以及当前真实数据快照。
+> **文档定位**：数据库 v4 的表结构与约束、分配/审计/生产计数等业务不变量、配置驱动的记录模型、导入批次聚合与回填、归档查询、云端备注优先级、迁移/恢复语义，以及当前真实数据快照。
 > **适用读者**：改后端、迁移、导入、记录/导出或排查数据问题的维护者与 AI 代理；做运维恢复前先读 [operations.md §4](operations.md#4-数据目录迁移与恢复)。
-> **最后更新**：2026-12-24（含 v2.1.0 旧接口清理：导入/导出/归档列表路径更新）。表结构以 `server/db/migrations.ts` 为准；接口字段以 `shared/contracts.ts` 与测试为准；当前接口见 [api.md](api.md)，历史方案与取舍见 [page-redesign/01-规范与改造清单.md](page-redesign/01-规范与改造清单.md)。
+> **最后更新**：2026-12-30（schema v4：云端产品备注表、`effective_pid_remarks` 视图与云端优先读取）。表结构以 `server/db/migrations.ts` 为准；接口字段以 `shared/contracts.ts`、`shared/device-remarks.ts` 与测试为准；当前接口见 [api.md](api.md)，历史方案与取舍见 [page-redesign/01-规范与改造清单.md](page-redesign/01-规范与改造清单.md)。
 
 ## 1. 数据总览
 
 - 主库：`<dataDir>/auth-platform.db`（SQLite，`node:sqlite`，WAL、`foreign_keys=ON`、`busy_timeout=30000`）；备份在 `backups/`；迁移日志 `migration.log`；审计归档在 `audit-archives/audit-YYYY-MM.db`。
-- 当前 schema 版本 **v3**（`LATEST_SCHEMA_VERSION = 3`）；共 10 张表：旧 5 表（`auth_codes`、`pid_metadata`、`pid_distribution_controls`、`production_counters`、`audit_logs`）+ `schema_meta` + v3 的 `import_batches`、`import_batch_runs`、`import_batch_rows` + 台账 `schema_migrations`。
-- 所有时间字段以 **UTC 文本 `YYYY-MM-DD HH:MM:SS`** 存储（`CURRENT_TIMESTAMP` 语义）；展示/导出/批次名由显示时区转换（见 [architecture.md §6](architecture.md#6-横切约束与不变量)）。所有时间字符串不带时区后缀。
+- 当前 schema 版本 **v4**（`LATEST_SCHEMA_VERSION = 4`）；共 12 张表：旧 5 表（`auth_codes`、`pid_metadata`、`pid_distribution_controls`、`production_counters`、`audit_logs`）+ `schema_meta` + v3 的 `import_batches`、`import_batch_runs`、`import_batch_rows` + v4 的 `cloud_pid_remarks`、`cloud_pid_remarks_meta` + 台账 `schema_migrations`；另有视图 `effective_pid_remarks`（云端 > 本地 > 空）。
+- 常规时间字段以 **UTC 文本 `YYYY-MM-DD HH:MM:SS`** 存储（`CURRENT_TIMESTAMP` 语义）；展示/导出/批次名由显示时区转换（见 [architecture.md §6](architecture.md#6-横切约束与不变量)）。例外：v4 `cloud_pid_remarks.updated_at`（来源 Casdon 的 `updatedAt`）与 `cloud_pid_remarks_meta` 的同步时间使用 ISO 8601 UTC（如 `2026-12-30T10:00:00.000Z`，无更新时间时用拉取时刻），以保持与 Casdon 拉取协议/状态接口一致；其余时间字符串不带时区后缀。
 - 所有写操作都在单进程内串行执行；跨表写使用 `BEGIN IMMEDIATE` 事务（`Database.transaction`）。WAL 允许读写并发，但不改变单实例部署假设。
 
 ```text
@@ -58,10 +58,23 @@ Excel ─▶ import_batches / import_batch_runs / import_batch_rows ─▶ auth_
 | `import_batches` | `id`、`batch_key UNIQUE`、`source_batch`、`file_name`（多次 run 的文件名以 `, ` 合并）、`status`（`completed/partial/failed`）、`legacy`、`run_count`、`total_rows`、`valid_count`、`inserted_count`、`skipped_count`、`duplicate_count`、`error_count`、`duration_ms`、`actor`、`client_ip`、`first_imported_at`、`last_imported_at`、`metadata_json`、`created_at`、`updated_at` | 一个业务批次的**累计视图**；`batch_key` 默认 `batch:<sourceBatch.trim()>`，可用 `batchKey` 显式隔离同名批次；`legacy=1` 表示由旧日志回填 |
 | `import_batch_runs` | `id`、`batch_id`（FK，`ON DELETE CASCADE`）、`run_key UNIQUE`（nullable）、`file_name`、各计数、`duration_ms`、`audit_log_id`、`legacy_audit_log_id UNIQUE`、`actor`、`client_ip`、`created_at` | 每次导入调用或历史回填的一次**不可变轨迹**；`run_key` 是客户端幂等键 |
 | `import_batch_rows` | `id`、`batch_id`/`run_id`（FK，`ON DELETE CASCADE`）、`row_number`、`pid`、`did`、`license`、`outcome`（`inserted/skipped/error`）、`reason_code`、`reason`、`record_id`、`legacy_audit_log_id UNIQUE`、`created_at` | 行级追溯/懒加载；新导入的 `row_number` 是原始 Excel 行号（表头第 1 行，数据从 2 开始），legacy 回填为组内序号 `1..N`；`record_id` 指向插入的授权码 |
-| `schema_meta` | `key` PK、`value` | 当前 `schema_version`（v3 为 `3`）；与台账交叉校验 |
+| `schema_meta` | `key` PK、`value` | 当前 `schema_version`（v4 为 `4`）；与台账交叉校验 |
 | `schema_migrations` | `id`、`version`、`name`、`checksum`、`status`（`running/applied/failed`）、`started_at`、`applied_at`、`duration_ms`、`backup_path`、`error_message`、`details_json` | 唯一部分索引：每个 version 仅一条 `applied`；另按 `(version,id)` 索引；保留失败历史 |
 
 `import_batches` 另有 `(last_imported_at DESC,id DESC)`、`source_batch`、`created_at` 索引；`import_batch_runs` 按 `(batch_id,id)`；`import_batch_rows` 按 `(batch_id,outcome,id)`、`(batch_id,row_number)`、`run_id,id`、`pid`、`did` 建索引。
+
+### 2.4 v4 云端备注表与生效视图
+
+| 对象 | 列/定义 | 说明 |
+|---|---|---|
+| `cloud_pid_remarks` | `pid TEXT PRIMARY KEY`、`remark TEXT NOT NULL`、`updated_at TEXT NOT NULL` | 云端拉取得到的全量备注；只由 `DeviceRemarksPullService` 在成功拉取时整表替换（`DELETE` + 逐条 `INSERT`，同一事务），本地编辑/导入永不写该表 |
+| `cloud_pid_remarks_meta` | `id INTEGER PRIMARY KEY CHECK (id = 1)`、`version`、`last_attempt_at`、`last_success_at`、`last_error`、`item_count INTEGER NOT NULL DEFAULT 0`、`updated_at` | v4 迁移插入固定的 `id=1` 行；记录最近拉取版本/尝试/成功/脱敏错误/条目数。状态接口从该表实时读取（mirror 导入后同样准确） |
+| `effective_pid_remarks`（视图） | `pid, remark, source('cloud'\|'local'), updated_at` | `UNION ALL`：`cloud_pid_remarks` 作为 `'cloud'`；`pid_metadata` 中不存在于 `cloud_pid_remarks` 的行作为 `'local'`。同一 PID 至多一行；云端值屏蔽本地值 |
+
+- **云端优先语义**：所有业务读取备注都改为从 `effective_pid_remarks` 取值——`AuthCodeRepository`（`list`/`listAllocations`/`listAllocationPage`/`listAllocationsForExport` 的 `pid_remark` 子查询、`allocationFacets` 的 PID/备注）、`AuditArchiveService`（`archiveMonth` 写入的 `pid_remark` 与实时 `queryLogs`；归档历史使用存档里的 `pid_remark`，不改写）、`PidService`（`list`/`options`/`exportRemarks`；`list` 增加 `remarkSource` 并返回来源 `remarkUpdatedAt`）、`ProductionCounterService`（`list`/`get`）、`RecordService.liveLogUnion`（实时操作记录 join/搜索/返回；归档分支保持存值）。
+- **本地写入**：`PidService.updateRemark`/`importRemarks` 仍只写 `pid_metadata`；`updateRemark` 审计快照仍记录本地 `{before,after}`，响应返回保存后的有效值/来源与 `localRemark`；`importRemarks` 仅当被导入 PID 有云端备注时追加 `cloudOverridden`。`exportRemarks()` 导出生效值并包含仅云端维护的 PID；云端删除后下一次拉取（或镜像导入）即回退到本地值或空。
+- **资源归属**：`cloud_pid_remarks`/`cloud_pid_remarks_meta` 属于业务快照的一部分（`VACUUM INTO` 与镜像导入都包含）；`CORE_TABLES` 不加入这两张表，旧 v3 包仍能通过核心表校验并在暂存副本升级到 v4（升级后云端表为空且 meta 行为默认值）。
+- **启动归档与首次拉取顺序**：常规模式启动时自动归档先于首次云端拉取（首次拉取在服务装配完成后短延迟调度）；若启动瞬间已有超过保留期的日志被归档，这些归档行记录的是当时的本地备注（历史快照语义），后续实时读取与之后的归档使用云端优先值。归档历史不会因云端备注变化而被改写。
 
 ## 3. 核心业务不变量与事务
 
@@ -132,7 +145,7 @@ Excel ─▶ import_batches / import_batch_runs / import_batch_rows ─▶ auth_
 
 ## 6. 操作记录查询与导出
 
-- **实时日志** `GET /api/admin/records/logs`：`UNION ALL` = 非 `imported` 审计（`LEFT JOIN pid_metadata` 带出备注）+ 每个 `import_batches` 的 1 行汇总（`key='batch:<id>'`、`action='imported'`、`created_at=COALESCE(last_imported_at,created_at)`、`batch` 带累计统计）。`imported` 的原始 `audit_logs` 行永远不直接出现在实时列表；**没有查询原始日志列表的接口**（旧 `/api/admin/logs` 已移除）。归档列表由 `GET /api/admin/records/log-archives` 提供（`{items:[{file,label,count,oldestAt,newestAt}]}`）。
+- **实时日志** `GET /api/admin/records/logs`：`UNION ALL` = 非 `imported` 审计（`LEFT JOIN effective_pid_remarks` 带出生效备注）+ 每个 `import_batches` 的 1 行汇总（`key='batch:<id>'`、`action='imported'`、`created_at=COALESCE(last_imported_at,created_at)`、`batch` 带累计统计）。`imported` 的原始 `audit_logs` 行永远不直接出现在实时列表；**没有查询原始日志列表的接口**（旧 `/api/admin/logs` 已移除）。归档列表由 `GET /api/admin/records/log-archives` 提供（`{items:[{file,label,count,oldestAt,newestAt}]}`）；归档行继续使用归档时保存的 `pid_remark`，不随云端/本地后续变化而改写。
 - 筛选语义：`actions`（逗号或重复参数，`all` 或空=全部；**单数 `action` 已移除、传了视为未过滤**）；选中项含 `imported` 才并入批次分支，不含则只返回匹配的普通审计；搜索覆盖审计的 `pid/mac/did/message/备注` 与批次的 `source_batch/file_name/actor` 及明细的 `pid/did`；`archive` 切到归档；`sortDir=asc|desc`（默认 desc）；`page` 默认 1，`pageSize` 默认 20、最大 100（只读 `pageSize`，`page_size` 忽略）。排序 `created_at, sort_id, key` 同向，`total` 由同一 UNION 计算；返回 `OperationRecordPage { items,total,page,pageSize,refreshedAt }`。`sortBy` 不参与日志排序（传了也会被忽略，非法 `sortDir` 返回 400）。
 - `OperationRecord`：`key/numericId/kind(audit|import_batch)/action/entityType/entityId/createdAt/pid/pidRemark/mac/did/clientIp/message/sourceBatch/snapshotJson/batch?`；批次行的 `message` 由累计统计生成。
 - **归档日志**：`archive=audit-YYYY-MM.db` 时只读打开归档；普通行按 `actions/search/sortDir` 过滤分页；`imported` 旧行按上述 `(date,message)` 聚合。归档中的 `imported` 摘要 `kind='import_batch'`，普通行 `kind='audit'`；`archive-import-rows` 负责懒加载明细。归档只读，页面禁用导出与自动刷新，但后端 `exports/logs?archive=...` 支持导出。
@@ -142,13 +155,13 @@ Excel ─▶ import_batches / import_batch_runs / import_batch_rows ─▶ auth_
 
 ## 7. 迁移与恢复
 
-- **版本链**：v1 `baseline`（5 核心表 + `schema_meta`）→ v2 `production-counter-columns`（按需 `ALTER TABLE production_counters ADD target_count/note`）→ v3 `import-ledger`（3 张台账表 + 回填）。`checksum = sha256("version|name|revision|sql")`；`V1_REVISION` 等 revision 常量也参与校验。`LATEST_SCHEMA_VERSION=3`。
-- **版本识别**：`detectSchemaVersion` 按核心表/列/台账表判断实际结构（0/1/2/3）；`schema_meta.schema_version`、检测结果与 `schema_migrations` 已应用最大版本交叉确定 `effectiveVersion`。版本超前、台账版本高于实际结构、台账含未知版本或已应用 checksum 不一致 → 拒绝打开；无 `schema_meta` 的早期结构会补 `schema_meta` 与台账基线（`seeded:true`）。
+- **版本链**：v1 `baseline`（5 核心表 + `schema_meta`）→ v2 `production-counter-columns`（按需 `ALTER TABLE production_counters ADD target_count/note`）→ v3 `import-ledger`（3 张台账表 + 回填）→ v4 `cloud-pid-remarks`（`cloud_pid_remarks`、`cloud_pid_remarks_meta`、`effective_pid_remarks` 视图与 meta 默认行）。`checksum = sha256("version|name|revision|sql")`；`V1_REVISION` 等 revision 常量也参与校验。`LATEST_SCHEMA_VERSION=4`。
+- **版本识别**：`detectSchemaVersion` 按核心表/列/台账表/云端备注表与视图判断实际结构（0/1/2/3/4）；`schema_meta.schema_version`、检测结果与 `schema_migrations` 已应用最大版本交叉确定 `effectiveVersion`。版本超前、台账版本高于实际结构、台账含未知版本或已应用 checksum 不一致 → 拒绝打开；无 `schema_meta` 的早期结构会补 `schema_meta` 与台账基线（`seeded:true`）。
 - **备份**：仅当库已存在核心表且有 pending 时创建 `backups/pre-migration-v{from}-{UTC yyyyMMdd-HHmmss}.db`（`VACUUM INTO` + 文件非空 + `PRAGMA quick_check=ok` + 至少一张表）；同名加 `-1` 后缀。备份失败 → 仅写 failed 台账 + `migration.log` ERROR + 抛 `MigrationError`，**不执行 pending 迁移的 DDL/DML**（`schema_migrations` 台账本身会被创建/补写以记录失败）。
 - **执行**：每个版本先插入 `running` 台账行，再开独立 `BEGIN IMMEDIATE` 事务：执行 `up` → 写 `applied`（checksum、耗时）→ 更新 `schema_meta` → `COMMIT`；失败则 `ROLLBACK`，把该台账行更新为 `failed`（错误/耗时），追加 `migration.log` ERROR，抛 `MigrationError`。崩溃遗留的 `running` 行在下次拿写锁后标为 failed；并发进程已应用同版本时跳过。重复执行幂等（`IF NOT EXISTS` + 回填去重 + 已应用行跳过）。
 - **CLI**：`yarn db:status`（只读，不迁移不建文件）、`yarn db:migrate`、`yarn db:restore <backup> --force`；`--db/--data-dir/--json`。**CLI 不读 `config.json`**，自定义数据目录需显式传入。详见 [operations.md §4](operations.md#4-数据目录迁移与恢复)。
-- **恢复**（`server/db/restore.ts`）：校验备份（存在/非空/可打开/`quick_check`/含 `auth_codes`/版本 ≤3）→ 目标存在且 `-wal` 非空且无 `--force` 则拒绝 → 对当前库 `VACUUM INTO backups/pre-restore-{UTC}.db` 并校验 → 复制备份到临时文件、清 `-wal/-shm`、rename 覆盖（Windows 必要时先删后改名）→ 再次校验；校验失败尝试用安全快照回滚并报错。恢复 v2 等旧备份后，下次启动自动重新迁移。**恢复前必须停服**。
-- **失败/恢复语义**：迁移失败时旧结构/数据保持不变（DDL/DML 在 SQLite 事务中回滚）；备份失败不执行迁移；`failed` 台账保留用于审计；重试成功会追加新的 `applied` 行。测试覆盖见 `tests/db-migration.test.ts`（9 项：v2→v3、checksum 篡改、失败回滚+重试、备份失败、fresh 链、无 `schema_meta`、真实数据副本、结构修复、CLI restore）。
+- **恢复**（`server/db/restore.ts`）：校验备份（存在/非空/可打开/`quick_check`/含 `auth_codes`/版本 ≤4）→ 目标存在且 `-wal` 非空且无 `--force` 则拒绝 → 对当前库 `VACUUM INTO backups/pre-restore-{UTC}.db` 并校验 → 复制备份到临时文件、清 `-wal/-shm`、rename 覆盖（Windows 必要时先删后改名）→ 再次校验；校验失败尝试用安全快照回滚并报错。恢复 v2/v3 等旧备份后，下次启动自动重新迁移到 v4（v3→v4 备份为 `pre-migration-v3-*.db`）。**恢复前必须停服**。
+- **失败/恢复语义**：迁移失败时旧结构/数据保持不变（DDL/DML 在 SQLite 事务中回滚）；备份失败不执行迁移；`failed` 台账保留用于审计；重试成功会追加新的 `applied` 行。测试覆盖见 `tests/db-migration.test.ts`（11 项：v2→v4、v3→v4（保留旧数据、新表/视图/meta 行与视图语义）、checksum 篡改、失败回滚+重试、备份失败、fresh 链、无 `schema_meta`、真实数据副本（按源版本 v2/v3/v4 自适应升级）、结构修复、CLI restore）。
 
 ## 8. 当前真实数据快照（2026-12-24）
 
@@ -164,11 +177,11 @@ Excel ─▶ import_batches / import_batch_runs / import_batch_rows ─▶ auth_
 | schema | v3 | 00:31:55 首次启动自动迁移；迁移前备份 `data/backups/pre-migration-v2-20261223-163155.db`（241,664 B）；`data/migration.log` |
 | 归档 | 4,309 → 2,310（查询层） | `data/audit-archives/audit-2026-08.db` 原文件未修改；2,001 条旧 imported → 2 摘要 |
 
-00:50 快照中的两条新增审计（UTC）：`production_counter_started` @ `2026-12-23 16:43:14`、`production_counter_cancelled` @ `2026-12-23 16:44:01`，PID `123456`、目标 100、备注“测试”。**真实 `data/` 是运行数据**：不要删除/重置/覆盖；测试只用临时副本（`tests/db-migration.test.ts` 的真实数据用例会先复制再断言、并比对原始文件哈希）。完整 E2E 不再直接用 live data：使用 `QA_LEGACY_DATA_DIR` 指向由 `data/backups/pre-migration-v2-20261223-163155.db` + `data/audit-archives/` 重建的只读基线源（旧基线 297 授权码 / 31 审计 / 22 imported / 2 legacy 批次 / logs 11 / 归档 2310 均保留）；复跑前读 [development.md §5.5](development.md#55-当前-e2e-基线与-qa_legacy_data_dir必读)。
+00:50 快照中的两条新增审计（UTC）：`production_counter_started` @ `2026-12-23 16:43:14`、`production_counter_cancelled` @ `2026-12-23 16:44:01`，PID `123456`、目标 100、备注“测试”。**真实 `data/` 是运行数据**：不要删除/重置/覆盖；测试只用临时副本（`tests/db-migration.test.ts` 的真实数据用例会先复制再断言、并比对原始文件哈希）。完整 E2E 不再直接用 live data：使用 `QA_LEGACY_DATA_DIR` 指向由 `data/backups/pre-migration-v2-20261223-163155.db` + `data/audit-archives/` 重建的只读基线源（旧基线 297 授权码 / 31 审计 / 22 imported / 2 legacy 批次 / logs 11 / 归档 2310 均保留）；复跑前读 [development.md §5.5](development.md#55-当前-e2e-基线与-qa_legacy_data_dir必读)。本版本首次以真实 `data/` 启动时会自动把交付时的 v3 升级到 v4（先以 `VACUUM INTO` 备份为 `data/backups/pre-migration-v3-*.db`，新建的云端备注表为空、不会改动旧表数据）；真实数据用例会按源版本自适应断言升级结果。
 
 ## 9. 迁移与数据变更检查清单
 
-1. **新增迁移**：在 `MIGRATIONS` 追加 `version: LATEST_SCHEMA_VERSION + 1` 的新版本并提升 `LATEST_SCHEMA_VERSION`；用新 revision 常量，**不要改 v1–v3 的 SQL/逻辑/checksum**（已应用的会校验失败）。只做增量建表/索引或回填新表，不改写旧表数据。
+1. **新增迁移**：在 `MIGRATIONS` 追加 `version: LATEST_SCHEMA_VERSION + 1` 的新版本并提升 `LATEST_SCHEMA_VERSION`；用新 revision 常量，**不要改 v1–v4 的 SQL/逻辑/checksum**（已应用的会校验失败）。只做增量建表/索引或回填新表，不改写旧表数据；`CORE_TABLES` 只在所有受支持快照都必须具备时才加表（v4 新表故意未加入，以兼容 v3 快照预览升级）。
 2. **测试**：在 `tests/db-migration.test.ts` 补 fresh 链、旧库升级（含无 `schema_meta`）、重复打开幂等、失败注入回滚、checksum 篡改、备份失败、恢复/回滚用例；**不要**直接改真实 `data/`，用副本或临时库。
 3. **验证**：`yarn typecheck`、`yarn test`、`yarn build`；涉及真实数据的用例会复制 `data/`；`yarn db:status` 检查当前库（只读）。
 4. **记录/导入变更**：`shared/record-config.ts` 与 `RecordService`/仓储/导出字段需同步；新动作进 `AUDIT_ACTIONS`；不要重新逐条写 `imported` 审计；归档只读、新结构只影响未来归档。
@@ -176,26 +189,26 @@ Excel ─▶ import_batches / import_batch_runs / import_batch_rows ─▶ auth_
 
 ## 10. 数据联动与本地镜像
 
-> 数据联动不新增/修改 v1–v3 的 SQLite 表结构；所有新增元数据在文件系统中，主库仍保持 schema v3。部署模式与上报配置见 [operations.md](operations.md)，接口见 [api.md](api.md) §6.7。
+> 数据联动本身不新增表结构；主库当前为 schema v4（v4 由云端产品备注引入，见 §2.4）。上报状态、镜像状态等元数据在文件系统中。部署模式与上报配置见 [operations.md](operations.md)，接口见 [api.md](api.md) §6.7–§6.8。
 
 ### 10.1 快照与归档
 
-- 常规模式每次上报使用 `VACUUM INTO` 生成一致单文件快照（包含 WAL 已提交页），绝不直接复制运行中的主库或归档文件。主库快照只包含主库 10 张表；归档文件单独以内容版本上传，清单中的 `archiveSet` 固定引用当时版本，后续归档追加不会改变旧快照。
+- 常规模式每次上报使用 `VACUUM INTO` 生成一致单文件快照（包含 WAL 已提交页），绝不直接复制运行中的主库或归档文件。主库快照包含主库全部 12 张表与 `effective_pid_remarks` 视图（清单 `schemaVersion` 记为 4，Casdon `auth_data` 接受任意正版本）；归档文件单独以内容版本上传，清单中的 `archiveSet` 固定引用当时版本，后续归档追加不会改变旧快照。
 - 月度归档库由 `AuditArchiveService.archive()` 在启动/每 24h 触发：同一月份文件会随每天日志跨过 90 天阈值而继续追加，且自身使用 WAL。因此“归档变化”按 `VACUUM INTO` 后的数据库内容哈希判断，不是只看是否新增文件。一次上报最多同步每个变化归档一次；未变化归档不发网络请求。
 - 本地上报状态在 `<dataDir>/auth-data-upload-state.json`（原子写，仅含最近时间、最近错误/快照 ID 与已上传归档的 `sha256/bytes/rows`，不含令牌）。服务端按“数据源 + 归档哈希”去重；若快照上传返回 422（引用归档缺失），上报服务清空已上传归档记录、重传全部当前归档并重试快照一次。不保存离线历史队列。
 
 ### 10.2 镜像导入的数据语义
 
-- 仅 `deploymentMode: "mirror"` 可用。镜像完整包包含 `manifest.json`、`main.db` 与清单引用的全部 `archives/audit-YYYY-MM.db`。预览校验所有文件哈希/大小/行数、路径安全、`quick_check`、主库核心表与 schema；旧 schema 只在暂存副本经现有迁移链升级到当前版本后导入，来源版本更高的包拒绝。
+- 仅 `deploymentMode: "mirror"` 可用。镜像完整包包含 `manifest.json`、`main.db` 与清单引用的全部 `archives/audit-YYYY-MM.db`。预览校验所有文件哈希/大小/行数、路径安全、`quick_check`、主库核心表与 schema；旧 schema（v1/v2/v3）只在暂存副本经现有迁移链升级到 v4 后导入（v3 包升级后云端备注表为空、meta 为默认行），来源版本高于 v4 的包拒绝。
 - 实际导入前自动安全备份：当前主库 `VACUUM INTO` 到 `<dataDir>/backups/pre-mirror-import-<stamp>.db`；当前 `audit-archives/` 完整复制到 `<dataDir>/backups/pre-mirror-import-<stamp>-archives/`。备份失败即中止，当前数据不变。
-- 数据替换在同一 SQLite 连接的单个事务内进行：暂存库已与当前库表/列集合一致；关闭外键检查、删除当前所有表数据、逐表复制（含迁移台账等实际全部表与 `sqlite_sequence`），核对每表行数与 `PRAGMA foreign_key_check` 后提交。任一步失败回滚，旧归档目录与 `mirror-state.json` 同步恢复。成功后外键检查重新开启，导入不重启服务、不替换运行中的数据库文件。
+- 数据替换在同一 SQLite 连接的单个事务内进行：暂存库已与当前库表/列集合一致；关闭外键检查、删除当前所有表数据、逐表复制（含迁移台账、`cloud_pid_remarks`、`cloud_pid_remarks_meta` 等实际全部表与 `sqlite_sequence`；视图 `effective_pid_remarks` 不参与替换、保持存在），核对每表行数与 `PRAGMA foreign_key_check` 后提交。`cloud_pid_remarks` 与 `cloud_pid_remarks_meta` 随快照替换，因此导入后的云端备注与同步状态（版本/数量/时间/错误）均与快照一致，`/api/admin/device-remarks/status` 立即反映。任一步失败回滚，旧归档目录与 `mirror-state.json` 同步恢复。成功后外键检查重新开启，导入不重启服务、不替换运行中的数据库文件。
 - 活跃归档目录只保留当前快照的归档（`VACUUM INTO` 规范化后的干净单文件，不含旧文件或 `-wal/-shm`）；旧归档只存在于安全备份。镜像模式不启动自动归档定时器，避免本地数据漂移。
 - 本地导入状态/历史保存在 `<dataDir>/mirror-state.json`：`{current, history}`；`history` 按导入时间倒序、包含当前快照，最多 30 条。`MirrorSnapshotMeta` 的 `schemaVersion/mainSha256/mainBytes` 记录来源清单值，`summary` 按实际入库（迁移后）状态计算；`incoming.summary` 则按原始包内容计算（旧 schema 无 `import_batches` 时为 0）。
 - 预览暂存在 `<dataDir>/mirror-staging/<previewId>/`（默认 30 分钟过期，过期/成功后清理）；所有替换校验都在暂存与备份完成后才进入提交窗口。镜像中是整库替换，不是按 PID/DID 或供应商合并。
 
 ### 10.3 测试与边界
 
-- SQLite 主库 schema 不变；不新增迁移版本。`tests/data-upload.test.ts`（18 项）、`tests/tar-gzip.test.ts`（7 项）、`tests/data-link-config.test.ts`（9 项）、`tests/mirror-import.test.ts`（15 项）、`tests/mirror-routes.test.ts`（7 项）与 `tests/auth-mode.test.ts`（14 项）用临时目录与合成数据库覆盖，不触碰真实 `data/`。
+- 数据联动测试：`tests/data-upload.test.ts`（18 项）、`tests/tar-gzip.test.ts`（7 项）、`tests/data-link-config.test.ts`（9 项）、`tests/mirror-import.test.ts`（17 项，含云端备注表/状态随镜像替换、v1/v2/v3 升级到 v4）、`tests/mirror-routes.test.ts`（7 项）与 `tests/auth-mode.test.ts`（14 项）；云端备注：`tests/device-remarks-config.test.ts`（7 项）、`device-remarks-pull.test.ts`（10 项）、`device-remarks-priority.test.ts`（9 项）、`device-remarks-ui.test.ts`（9 项）。全部使用临时目录与合成数据库，不触碰真实 `data/`。
 - 镜像模式只支持单进程、单数据目录；不要在正常模式与镜像模式之间复用同一 `dataDir`，也不要把真实供应商数据目录作为镜像目录。
 
 ## 11. 相关文档与代码入口
@@ -207,6 +220,7 @@ Excel ─▶ import_batches / import_batch_runs / import_batch_rows ─▶ auth_
 | 分配 / 导入 / 记录 / 导出 | `server/services/distribution-service.ts` · `server/services/excel-service.ts` · `server/services/import-batch-service.ts` · `server/services/record-service.ts` · `server/services/export-service.ts` |
 | 记录配置与契约 | `shared/record-config.ts` · `shared/contracts.ts` · `web/components/RecordCell.vue` · `tests/record-config.test.ts` |
 | 接口与解析细节 | [api.md](api.md) · `server/app.ts` · `server/routes/record-routes.ts` |
+| 云端产品备注 | [api.md §6.8](api.md#68-云端产品备注拉取schema-v4) · `server/services/device-remarks-pull-service.ts` · `server/routes/device-remarks-routes.ts` · `tests/device-remarks-*.test.ts` · `tests/device-remarks-priority.test.ts` |
 | 迁移历史与验收 | [page-redesign/01-规范与改造清单.md](page-redesign/01-规范与改造清单.md)（§4–§6）· [page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md)（§3.2/§3.3） |
 | 运维恢复与当前状态 | [operations.md](operations.md) · [development.md](development.md) |
 | 最终用户部署指引（随发行包） | [../deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md) |

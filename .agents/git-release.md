@@ -5,16 +5,16 @@
 ## 分支与当前状态
 
 - 日常开发与更新在 `master`；`python-refactor` 仅保存重构前 Python 实现（不要恢复旧 Python 文件），`node-vue-refactor` 是历史分支。
-- 当前 `package.json` 版本 **2.3.0**（tag `v2.3.0`）；`master` 上的提交、推送与标签状态以 `git log`/`git status` 为准（不要在文档里写死“未提交/已提交”）。不要把 HEAD 当作当前实现；提交前完整 review diff，避免把 live `data/`、`.qa/`、`artifacts/`、构建产物带进去。
+- 当前 `package.json` 版本 **2.4.0**（tag `v2.4.0`）；`master` 上的提交、推送与标签状态以 `git log`/`git status` 为准（不要在文档里写死“未提交/已提交”）。不要把 HEAD 当作当前实现；提交前完整 review diff，避免把 live `data/`、`.qa/`、`artifacts/`、构建产物带进去。
 - 不要凭记忆 `git reset --hard`/清理未跟踪业务文件；工作区可能有用户数据/备份（`data/` 已忽略）和交付物。
 
 ## 版本与自动构建
 
-- 版本号唯一来源：`package.json` 的 `version`（当前 **2.3.0**），跟随 2.x；`v1.1.x` 及更早是重构前历史序列。`2.3.0` 含数据上报、归档同步、本地镜像模式与数据快照导入；`2.2.0` 含登录“记住账号和密码”与可配置的导入环境 PID 后缀；`2.1.0` 含旧管理端接口/别名/404 回退移除（破坏性管理 API 变更）与发行包 `DEPLOYMENT.md`。服务端 `server/version.ts` 的 `APP_VERSION` 必须与 package.json 同步。
+- 版本号唯一来源：`package.json` 的 `version`（当前 **2.4.0**），跟随 2.x；`v1.1.x` 及更早是重构前历史序列。`2.4.0` 新增云端产品备注拉取、云端优先与 schema v4；`2.3.0` 含数据上报、归档同步、本地镜像模式与数据快照导入；`2.2.0` 含登录“记住账号和密码”与可配置的导入环境 PID 后缀；`2.1.0` 含旧管理端接口/别名/404 回退移除（破坏性管理 API 变更）与发行包 `DEPLOYMENT.md`。服务端 `server/version.ts` 的 `APP_VERSION` 必须与 package.json 同步。
 - `vite.config.ts` 构建时把版本注入 `__APP_VERSION__`（页脚显示）与构建时间；**改版本后必须重新 `yarn build`/`build:web`**，否则运行时仍是旧版号。
-- 推送**任意 Git tag** 触发 `.github/workflows/build-on-tag.yml`：Windows/Linux/macOS 分别构建独立包并创建/更新对应 GitHub Release。构建步骤：`yarn install --frozen-lockfile` → `yarn test`（CI 干净克隆无 `data/`：预计 169 passed + 2 skipped）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 存在且 ≥1,000 字节，否则失败）→ 归档 → Release。**macOS 用 `macos-15-intel` 产 `macos-x64`**：`macos-latest`/arm64 runner 容量紧张，排队 15 分钟未启动会被取消（2026-12-24 实测）；`macos-15-intel` 支持到 2027-08，Apple Silicon 经 Rosetta 2 运行。不要改回 `macos-latest`，除非确认容量恢复并且确实需要原生 arm64 包。
-- **tag 名必须与 `package.json` 版本一致**：当前 `version=2.3.0` → `v2.3.0`（历史 `2.2.0` → `v2.2.0`、`2.1.0` → `v2.1.0`、`2.0.4` → `v2.0.4`）。发版前先提交版本更新，再打同版本 tag；不要用不一致的 tag 触发构建。工作流不校验版本一致性，需人工保证。
-- 发版前至少：`yarn typecheck`、`yarn test`（26 文件 / 171 用例）、`yarn build`（重建 Web 使 `__APP_VERSION__` 为 2.3.0）、`yarn package:standalone`（在目标系统或 CI 上）并核对 `release/AuthCodePlatform/` 内容：`AuthCodePlatform(.exe)`、`public/`、`deploy/`、`config.example.json`、**`DEPLOYMENT.md`**（包根）与页脚版本；设备/迁移/数据联动相关再跑冻结基线与相关测试（`node scripts/verify-frozen-endpoints.mjs`、`tests/device-api`/`endpoint-contract`/`mirror-routes`/`data-upload`/`mirror-import`），完整旧 E2E 仅在需要时用 `QA_LEGACY_DATA_DIR` 基线源。
+- 推送**任意 Git tag** 触发 `.github/workflows/build-on-tag.yml`：Windows/Linux/macOS 分别构建独立包并创建/更新对应 GitHub Release。构建步骤：`yarn install --frozen-lockfile` → `yarn test`（CI 干净克隆无 `data/`：预计 207 passed + 2 skipped）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 存在且 ≥1,000 字节，否则失败）→ 归档 → Release。**macOS 用 `macos-15-intel` 产 `macos-x64`**：`macos-latest`/arm64 runner 容量紧张，排队 15 分钟未启动会被取消（2026-12-24 实测）；`macos-15-intel` 支持到 2027-08，Apple Silicon 经 Rosetta 2 运行。不要改回 `macos-latest`，除非确认容量恢复并且确实需要原生 arm64 包。
+- **tag 名必须与 `package.json` 版本一致**：当前 `version=2.4.0` → `v2.4.0`（历史 `2.3.0` → `v2.3.0`、`2.2.0` → `v2.2.0`、`2.1.0` → `v2.1.0`、`2.0.4` → `v2.0.4`）。发版前先提交版本更新，再打同版本 tag；不要用不一致的 tag 触发构建。工作流不校验版本一致性，需人工保证。
+- 发版前至少：`yarn typecheck`、`yarn test`（30 文件 / 209 用例）、`yarn build`（重建 Web 使 `__APP_VERSION__` 为 2.4.0）、`yarn package:standalone`（在目标系统或 CI 上）并核对 `release/AuthCodePlatform/` 内容：`AuthCodePlatform(.exe)`、`public/`、`deploy/`、`config.example.json`、**`DEPLOYMENT.md`**（包根）与页脚版本；设备/迁移/数据联动/云端备注相关再跑冻结基线与相关测试（`node scripts/verify-frozen-endpoints.mjs`、`tests/device-api`/`endpoint-contract`/`mirror-routes`/`data-upload`/`mirror-import`/`device-remarks-*`），完整旧 E2E 仅在需要时用 `QA_LEGACY_DATA_DIR` 基线源。
 - 本机验证（2026-12-24 01:36，Windows）：`yarn package:standalone` 成功；`release/AuthCodePlatform/` 的 `DEPLOYMENT.md` 为 11,206 B；单文件 exe 冒烟 `/healthz` 200、`/login` 200、管理员登录 200；带 Cookie 9 条旧管理端路径全 404、未登录 `GET /api/admin/allocations` 返回 401。打包过程重建 `dist/`（01:36:09/11，同源码），E2E 第 4 轮报告仍对应 01:28 构建，不改变结论。Linux/macOS 尚未本机验证，由 tag workflow 三平台构建负责。
 
 ## 提交前检查

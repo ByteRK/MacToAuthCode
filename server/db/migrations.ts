@@ -11,6 +11,7 @@ import { backfillLegacyImportLogs } from './legacy-backfill.js'
  * - v1 baseline: the core schema shipped before the import ledger.
  * - v2: production counter target/note columns (already present in the current live v2 database).
  * - v3: import ledger (import_batches / import_batch_runs / import_batch_rows) + legacy backfill.
+ * - v4: cloud product remarks (cloud_pid_remarks / cloud_pid_remarks_meta) + effective_pid_remarks view.
  *
  * Old tables are never updated or deleted. Every migration body runs inside one SQLite
  * transaction (DDL is transactional in SQLite), so a failure leaves the old structure/data intact.
@@ -20,7 +21,7 @@ import { backfillLegacyImportLogs } from './legacy-backfill.js'
  * in `schema_migrations` are compared on every open; a mismatch is a hard error, never silent.
  */
 
-export const LATEST_SCHEMA_VERSION = 3
+export const LATEST_SCHEMA_VERSION = 4
 const SCHEMA_META_KEY = 'schema_version'
 
 const V1_REVISION = 'v1-baseline-1'
@@ -156,6 +157,30 @@ CREATE INDEX IF NOT EXISTS idx_import_batch_rows_pid ON import_batch_rows(pid);
 CREATE INDEX IF NOT EXISTS idx_import_batch_rows_did ON import_batch_rows(did);
 `
 
+const V4_REVISION = 'v4-cloud-pid-remarks-1'
+const V4_SQL = `
+CREATE TABLE cloud_pid_remarks (
+  pid TEXT PRIMARY KEY,
+  remark TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE cloud_pid_remarks_meta (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  version TEXT,
+  last_attempt_at TEXT,
+  last_success_at TEXT,
+  last_error TEXT,
+  item_count INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT
+);
+INSERT OR IGNORE INTO cloud_pid_remarks_meta(id) VALUES (1);
+CREATE VIEW effective_pid_remarks AS
+  SELECT pid, remark, 'cloud' AS source, updated_at FROM cloud_pid_remarks
+  UNION ALL
+  SELECT m.pid, m.remark, 'local' AS source, m.updated_at FROM pid_metadata m
+  WHERE NOT EXISTS (SELECT 1 FROM cloud_pid_remarks c WHERE c.pid = m.pid);
+`
+
 export interface MigrationDefinition {
   version: number
   name: string
@@ -192,6 +217,13 @@ export const MIGRATIONS: MigrationDefinition[] = [
       db.exec(V3_SQL)
       backfillLegacyImportLogs(db)
     },
+  },
+  {
+    version: 4,
+    name: 'cloud-pid-remarks',
+    revision: V4_REVISION,
+    checksum: hashMigration(4, 'cloud-pid-remarks', V4_REVISION, V4_SQL),
+    up: (db) => { db.exec(V4_SQL) },
   },
 ]
 
@@ -295,6 +327,10 @@ function tableColumns(db: DatabaseSync, table: string): Set<string> {
   }
 }
 
+function hasView(db: DatabaseSync, view: string): boolean {
+  return Boolean(db.prepare("SELECT 1 present FROM sqlite_master WHERE type='view' AND name=?").get(view))
+}
+
 function readSchemaMetaVersion(db: DatabaseSync, tables = listTables(db)): number | null {
   if (!tables.has('schema_meta')) return null
   const row = db.prepare('SELECT value FROM schema_meta WHERE key = ?').get(SCHEMA_META_KEY) as { value: string } | undefined
@@ -313,6 +349,9 @@ export function detectSchemaVersion(db: DatabaseSync): number {
   const counterColumns = tableColumns(db, 'production_counters')
   if (counterColumns.has('target_count') && counterColumns.has('note')) version = 2
   if (version === 2 && ['import_batches', 'import_batch_runs', 'import_batch_rows'].every((name) => tables.has(name))) version = 3
+  // v4 adds the cloud remark tables and the effective remark view; old v1–v3 snapshots stay valid
+  // (CORE_TABLES intentionally does not include these tables so v3 mirror previews can be upgraded).
+  if (version === 3 && ['cloud_pid_remarks', 'cloud_pid_remarks_meta'].every((name) => tables.has(name)) && hasView(db, 'effective_pid_remarks')) version = 4
   return version
 }
 

@@ -1,5 +1,6 @@
 import type { ImportBatchRow, ImportBatchSummary } from '../../shared/contracts'
 import type { DataUploadResult, DataUploadStatus, DeploymentMode } from '../../shared/data-link'
+import type { PidRemarkSource } from '../../shared/device-remarks'
 
 export type { DeploymentMode } from '../../shared/data-link'
 
@@ -46,6 +47,7 @@ export interface PidOption {
 export interface PidItem {
   pid: string
   remark: string
+  remarkSource: PidRemarkSource
   distributionActive: number
   totalCodes: number
   availableCodes: number
@@ -187,6 +189,17 @@ export type {
   SnapshotArchive,
   SnapshotSummary,
 } from '../../shared/data-link'
+
+export type {
+  DeviceRemarksPullOutcome,
+  DeviceRemarksPullResult,
+  DeviceRemarksPullSettings,
+  DeviceRemarksPullStatus,
+  DeviceRemarksPullSyncData,
+  PidRemarkImportResult,
+  PidRemarkSource,
+  PidRemarkUpdateResult,
+} from '../../shared/device-remarks'
 
 /** `POST /api/admin/data-upload/run` returns the fresh status next to the run result. */
 export interface DataUploadRunResult {

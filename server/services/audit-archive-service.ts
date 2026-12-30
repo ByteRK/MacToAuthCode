@@ -40,7 +40,7 @@ export class AuditArchiveService {
       const verify=archive.prepare('SELECT 1 copied FROM audit_logs WHERE source_id=? AND created_at=?')
       let archived=0
       while(true){
-        const rows=this.database.raw.prepare(`SELECT id,action,entity_type,entity_id,pid,COALESCE((SELECT remark FROM pid_metadata WHERE pid=audit_logs.pid),'') pid_remark,mac,did,client_ip,message,snapshot_json,created_at FROM audit_logs WHERE created_at<? AND substr(created_at,1,7)=? ORDER BY id LIMIT 500`).all(cutoff,month) as AuditRow[]
+        const rows=this.database.raw.prepare(`SELECT id,action,entity_type,entity_id,pid,COALESCE((SELECT remark FROM effective_pid_remarks WHERE pid=audit_logs.pid),'') pid_remark,mac,did,client_ip,message,snapshot_json,created_at FROM audit_logs WHERE created_at<? AND substr(created_at,1,7)=? ORDER BY id LIMIT 500`).all(cutoff,month) as AuditRow[]
         if(!rows.length)return archived
         archive.exec('BEGIN IMMEDIATE')
         try{for(const row of rows)insert.run(row.id,row.action,row.entity_type,row.entity_id,row.pid,row.pid_remark,row.mac,row.did,row.client_ip,row.message,row.snapshot_json,row.created_at);archive.exec('COMMIT')}catch(error){archive.exec('ROLLBACK');throw error}
@@ -59,6 +59,6 @@ export function queryLogs(db:DatabaseSync,limit=50,actions:string[]|string='all'
   const selected=Array.isArray(actions)?actions:actions==='all'||!actions?[]:actions.split(',').map(item=>item.trim()).filter(Boolean)
   if(selected.length){clauses.push(`action IN (${selected.map(()=>'?').join(',')})`);params.push(...selected)}
   if(search){clauses.push('(pid LIKE ? OR mac LIKE ? OR did LIKE ?)');params.push(`%${search}%`,`%${search}%`,`%${search}%`)}
-  const where=clauses.length?`WHERE ${clauses.join(' AND ')}`:'',remark=archived?'pid_remark':"COALESCE((SELECT remark FROM pid_metadata WHERE pid=audit_logs.pid),'')",id='id'
+  const where=clauses.length?`WHERE ${clauses.join(' AND ')}`:'',remark=archived?'pid_remark':"COALESCE((SELECT remark FROM effective_pid_remarks WHERE pid=audit_logs.pid),'')",id='id'
   return db.prepare(`SELECT ${id} id,action,entity_type entityType,entity_id entityId,pid,${remark} pidRemark,mac,did,client_ip clientIp,message,snapshot_json snapshotJson,created_at createdAt FROM audit_logs ${where} ORDER BY ${id} DESC LIMIT ?`).all(...params,limit)
 }

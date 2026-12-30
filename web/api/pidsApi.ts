@@ -1,7 +1,7 @@
 import type { PageResult } from '../../shared/contracts'
 import { api, json } from './client'
 import { withQuery } from './query'
-import type { PidItem, PidOption } from './types'
+import type { PidItem, PidOption, PidRemarkImportResult, PidRemarkUpdateResult } from './types'
 
 export interface ApplyAuthorizationResult {
   pid: string
@@ -18,7 +18,7 @@ export const pidsApi = {
     api<PageResult<PidItem>>(withQuery('/api/admin/pids', query)),
   options: () => api<PidOption[]>('/api/admin/pids/options'),
   updateRemark: (pid: string, remark: string) =>
-    api<{ pid: string; remark: string }>(`/api/admin/pids/${encodeURIComponent(pid)}/remark`, json('PUT', { remark })),
+    api<PidRemarkUpdateResult>(`/api/admin/pids/${encodeURIComponent(pid)}/remark`, json('PUT', { remark })),
   setDistribution: (pid: string, active: boolean) =>
     api<{ pid: string; distributionActive: boolean }>(
       `/api/admin/pids/${encodeURIComponent(pid)}/distribution`,
@@ -27,7 +27,7 @@ export const pidsApi = {
   importRemarks: (file: File) => {
     const body = new FormData()
     body.append('file', file)
-    return api<{ total: number; created: number; updated: number; unchanged: number }>('/api/admin/pids/remarks/import', {
+    return api<PidRemarkImportResult>('/api/admin/pids/remarks/import', {
       method: 'POST',
       body,
     })

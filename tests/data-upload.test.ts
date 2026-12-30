@@ -147,7 +147,7 @@ describe('auth data upload service — manual runs, manifest and archive dedup',
       expect(entries.sort()).toEqual(['main.db', 'manifest.json'])
       expect(manifest).toMatchObject({
         format: 'macauth.snapshot', formatVersion: 1, snapshotId: firstBody.data.result.snapshotId, appVersion: APP_VERSION,
-        schemaVersion: 3, uploadIntervalMinutes: 300,
+        schemaVersion: 4, uploadIntervalMinutes: 300,
         mainDatabase: { fileName: 'main.db' },
       })
       expect(manifest.generatedAt).toMatch(ISO)

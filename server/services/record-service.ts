@@ -215,7 +215,7 @@ export class RecordService {
         a.entity_type AS entity_type, a.entity_id AS entity_id, a.created_at AS created_at, a.pid AS pid,
         COALESCE(m.remark,'') AS pid_remark, a.mac AS mac, a.did AS did, a.client_ip AS client_ip, a.message AS message,
         NULL AS source_batch, a.snapshot_json AS snapshot_json, ${LIVE_BATCH_NULLS}
-      FROM audit_logs a LEFT JOIN pid_metadata m ON m.pid = a.pid WHERE ${auditWhere.join(' AND ')}`)
+      FROM audit_logs a LEFT JOIN effective_pid_remarks m ON m.pid = a.pid WHERE ${auditWhere.join(' AND ')}`)
     params.push(...auditParams)
 
     // 2) One cumulative summary per business batch. Included unless a non-'all' action filter omits 'imported'.

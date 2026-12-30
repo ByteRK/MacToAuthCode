@@ -69,7 +69,7 @@ node tests/e2e/run.mjs --suite=full --keep                           # 保留 .q
 | `import-write` | 再复制一份基线源 | IMP-01..10 → LOG-09..16 | 写入临时副本（导入、设备分配、错误行注入） |
 | `auth-errors` | 再复制一份基线源 | ERR-01..07（含真实停/启后端） | 基本只读；ERR-04 会重启同一临时实例 |
 
-### 3.2 旧库事实（旧基线源：pre-migration v2 备份 + 归档；各 Profile 复制后由应用迁移 v3；最终以接口 oracle 为准）
+### 3.2 旧库事实（旧基线源：pre-migration v2 备份 + 归档；各 Profile 复制后由应用迁移到当前 schema（v4）；最终以接口 oracle 为准）
 
 - `auth_codes` 297 条：**206 available / 91 assigned**；12 个 PID、15 个批次。已分配最多：`7JfPlujp` 51、`U7H9Vi6d` 8、`jS8x0KtQ` 8；批次 `Z20_Max_20260805` 41、`Z20_MEE 20260806` 2。
 - 最新分配：`123456 / sng6JbbPxR2k / AA:BB:CC:DD:EE:FF / 20261015_1225 / assigned_at 2026-10-16 07:14:45 UTC` → 展示 **2026-10-16 15:14:45**（Asia/Shanghai）；第二行 `KObDa6GJ_test` 带备注 `咖啡机EH2 测试环境`（DID `snyHPH3Vc2V1`，UTC 2026-08-26 01:26:05 → 09:26:05）。

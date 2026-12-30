@@ -1,8 +1,8 @@
 # 接口参考
 
-> **文档定位**：当前版本（`2.3.0`）的 HTTP 接口：**唯一保留兼容承诺**的冻结设备/健康接口，以及当前唯一一套管理端接口（会话、总览、PID/授权码/计数/ADB/Telnet、记录/批次/归档、导入、导出、数据上报与镜像导入）。v2.1.0 已移除全部旧管理端兼容接口、旧别名与前端 404 回退。
+> **文档定位**：当前版本（`2.4.0`）的 HTTP 接口：**唯一保留兼容承诺**的冻结设备/健康接口，以及当前唯一一套管理端接口（会话、总览、PID/授权码/计数/ADB/Telnet、记录/批次/归档、导入、导出、数据上报与镜像导入、云端产品备注拉取）。v2.1.0 已移除全部旧管理端兼容接口、旧别名与前端 404 回退。
 > **适用读者**：设备固件/脚本调用方、前端与后端开发者、编写集成/回归测试的维护者与 AI 代理。
-> **最后更新**：2026-12-24。参数、字段与错误码以 `server/app.ts`、`server/routes/record-routes.ts`、`shared/contracts.ts`、`shared/record-config.ts` 和测试为准；v2.1.0 之前的旧接口只存在于 [page-redesign/](page-redesign/README.md) 历史档案。
+> **最后更新**：2026-12-30。参数、字段与错误码以 `server/app.ts`、`server/routes/record-routes.ts`、`server/routes/device-remarks-routes.ts`、`shared/contracts.ts`、`shared/record-config.ts`、`shared/device-remarks.ts` 和测试为准；v2.1.0 之前的旧接口只存在于 [page-redesign/](page-redesign/README.md) 历史档案。
 
 ## 1. 总览与约定
 
@@ -13,7 +13,7 @@
 | 内容类型 | 管理 JSON 接口用 `application/json`；导入为 `multipart/form-data`；导出为 XLSX 或 JSON 附件；错误为 JSON |
 | 鉴权 | 除冻结接口与 `/api/admin/login`、`/api/admin/logout` 外，`/api/admin/*` 需 `auth_session` Cookie；设备接口与 `/healthz` 在常规模式**无鉴权**（镜像模式不提供设备/分发接口）；`/api/admin/mirror/preview` 使用 Cookie + 原始 `application/gzip` 请求体 |
 | 状态码 | 200 成功；204 预检；400 参数/校验/操作密码错误；401 未登录；404 资源不存在或路径不存在；409 唯一冲突或设备库存/分发拒绝；5xx 未预期异常 |
-| 时间 | 请求/响应中的时间字段均为 **UTC 文本** `YYYY-MM-DD HH:MM:SS`（无后缀）；仅导出/前端展示按显示时区转换；`/api/admin/time` 给前端提供时区 |
+| 时间 | 常规请求/响应中的时间字段为 **UTC 文本** `YYYY-MM-DD HH:MM:SS`（无后缀）；仅导出/前端展示按显示时区转换；`/api/admin/time` 给前端提供时区。例外：云端产品备注状态/同步字段（`lastAttemptAt`/`lastSuccessAt`/`nextScheduledAt`）及云端来源的 `remarkUpdatedAt` 使用 ISO 8601 UTC（与 Casdon 拉取数据一致，如 `2026-12-30T10:00:00.000Z`） |
 | 分页 | `PageResult<T> = {items,total,page,pageSize}`；记录/批次接口只读 `pageSize`（默认 20、最大 100；批次行默认 50、最大 200；归档行默认 20、最大 200）；**`page_size` 别名已移除** |
 | 错误细节 | `errors[]` 用于行级校验/备注导入明细；业务错误中文文案以源码与测试为准 |
 | 兼容性 | **只有** `POST/OPTIONS /api/device/authorize` 与 `GET /healthz` 保留兼容承诺；管理端接口只有当前一套（§4–§6），不提供旧路径、旧别名或旧后端回退；已移除路径见 §6.5 |
@@ -41,6 +41,7 @@
 | 记录 / 归档 / 批次 | `/api/admin/record-schema`、`records/*`、`import-batches*` | 配置化记录、导入批次、只读归档 |
 | 导入 / 导出 | `/api/admin/imports/*`、`/api/admin/exports/*` | 预览、导入、模板、XLSX/JSON 附件 |
 | 其他管理 | `/api/admin/codes*`、`pids*`、`production-counters*`、`adb/*`、`telnet/*` | 库存、PID、计数、现场写入（当前实现） |
+| 云端备注 | `/api/admin/device-remarks/status`、`/api/admin/device-remarks/sync` | 云端产品备注拉取状态与手动拉取（§6.8） |
 | 静态 | `GET /`、`/assets/*`、任意非 `/api/` GET | `publicDir` 存在时提供；SPA 回退到 `index.html` |
 
 ## 2. 冻结接口
@@ -170,7 +171,7 @@ POST 的成功/失败响应也带同一组头；`/healthz` 与 `/api/admin/*` �
 
 ### 4.3 `GET /api/admin/records/allocations/facets`
 
-无参数。返回 `{pids:[{pid,remark}], batches:[{sourceBatch,count}]}`：`pids` 来自 `auth_codes` 中全部 PID（不只已分配），按 PID 不区分大小写升序；`batches` 仅统计已分配且 `source_batch` 非空的记录，按批次名排序，`count` 为已分配数量。
+无参数。返回 `{pids:[{pid,remark}], batches:[{sourceBatch,count}]}`：`pids` 来自 `auth_codes` 中全部 PID（不只已分配），按 PID 不区分大小写升序，`remark` 为生效备注（云端 > 本地 > 空，见 §6.8）；`batches` 仅统计已分配且 `source_batch` 非空的记录，按批次名排序，`count` 为已分配数量。
 
 ### 4.4 `GET /api/admin/records/logs`
 
@@ -184,7 +185,7 @@ POST 的成功/失败响应也带同一组头；`/healthz` 与 `/api/admin/*` �
 | `archive` | 归档文件名（如 `audit-2026-08.db`）；给了则只读查归档，名称非法/不存在 → 400 `指定的日志归档数据库不存在` |
 | `sortDir` | `asc` \| `desc`（默认 `desc`）；其他值 400。`sortBy` 对日志排序无效（忽略） |
 
-返回 `OperationRecordPage`：`{items:OperationRecord[], total, page, pageSize, refreshedAt}`（`refreshedAt` 为服务端 UTC 时间）。`OperationRecord` 字段：`key,numericId,kind('audit'|'import_batch'),action,entityType,entityId,createdAt,pid,pidRemark,mac,did,clientIp,message,sourceBatch,snapshotJson,batch?`。批次行的 `batch` 为 `ImportBatchSummary`，`key='batch:<id>'`、`action='imported'`、`createdAt=COALESCE(last_imported_at,created_at)`；审计行 `key='audit:<id>'`。归档行规则见 [data-and-records.md §6](data-and-records.md#6-操作记录查询与导出)。
+返回 `OperationRecordPage`：`{items:OperationRecord[], total, page, pageSize, refreshedAt}`（`refreshedAt` 为服务端 UTC 时间）。`OperationRecord` 字段：`key,numericId,kind('audit'|'import_batch'),action,entityType,entityId,createdAt,pid,pidRemark,mac,did,clientIp,message,sourceBatch,snapshotJson,batch?`。非归档审计行的 `pidRemark` 与备注搜索使用当前生效备注（云端优先）；归档行使用归档时保存的 `pid_remark` 历史快照。批次行的 `batch` 为 `ImportBatchSummary`，`key='batch:<id>'`、`action='imported'`、`createdAt=COALESCE(last_imported_at,created_at)`；审计行 `key='audit:<id>'`。归档行规则见 [data-and-records.md §6](data-and-records.md#6-操作记录查询与导出)。
 
 ### 4.5 `GET /api/admin/records/log-archives`
 
@@ -220,7 +221,7 @@ POST 的成功/失败响应也带同一组头；`/healthz` 与 `/api/admin/*` �
 |---|---|---|
 | `GET /api/admin/exports/allocations` | 同 §4.2（`search/pid/sourceBatch/sortBy/sortDir`），另可 `ids=1,2,3`（正整数逗号列表；非法 400 `ids 参数无效：…`）；**不分页**；`ids` 与筛选同时生效（AND） | XLSX `allocations-<yyyyMMdd_HHmm>.xlsx`；列/格式来自 `allocations.exportFields`（10 列） |
 | `GET /api/admin/exports/assigned` | 无参数 | XLSX `assigned-auth-codes.xlsx`；全部已分配记录，配置驱动 10 列（等同 `allocations` 的无筛选快照）；原 `/export/assigned` 已移除 |
-| `GET /api/admin/exports/pid-remarks` | 无参数 | JSON 附件 `pid-remarks.json`（`content-type: application/json; charset=utf-8`）；`[{pid,remark}]` 按 PID 不区分大小写升序（pretty JSON）；原 `/pids/remarks/export` 已移除 |
+| `GET /api/admin/exports/pid-remarks` | 无参数 | JSON 附件 `pid-remarks.json`（`content-type: application/json; charset=utf-8`）；`[{pid,remark}]` 按 PID 不区分大小写升序（pretty JSON）；导出**生效备注**（云端 > 本地 > 空），因此包含仅云端维护的 PID，且不再重复导出被云端覆盖的本地值；无云端数据时与旧行为一致；原 `/pids/remarks/export` 已移除 |
 | `GET /api/admin/exports/logs` | `search`、`actions`（**只读 `actions`**；单数 `action` 忽略）、`archive`、`sortDir`；不分页 | XLSX `logs-<yyyyMMdd_HHmm>.xlsx`；与页面同一聚合（每批次一行），列来自 `logs.exportFields`（13 列）；支持归档范围（页面禁用归档导出，接口保留能力）；原 `/export/logs` 已移除 |
 
 - 文件名时间戳用显示时区 `batchStamp` 生成；导出中的 `datetime` 字段从 UTC 转显示时区，`json` 序列化，动作/批次状态转中文，数字/耗时格式化（`formatExportCell`）。
@@ -250,7 +251,7 @@ POST 的成功/失败响应也带同一组头；`/healthz` 与 `/api/admin/*` �
 | 方法与路径 | 请求 | 成功 `data` / 说明 |
 |---|---|---|
 | `GET /api/admin/overview` | — | `{summary:{totalCodes,pidCount,availableCodes,assignedCodes,distributionRequests}, activeProductionCounters:[ProductionCounter]}`；`distributionRequests` = `audit_logs` 中 `assigned/reused/exhausted/distribution_stopped` 的总数 |
-| `GET /api/admin/production-counters` | — | `{items:[{pid,remark,count,targetCount,note,active,startedAt,stoppedAt,updatedAt}]}`；按活动优先、PID 排序 |
+| `GET /api/admin/production-counters` | — | `{items:[{pid,remark,count,targetCount,note,active,startedAt,stoppedAt,updatedAt}]}`；`remark` 为生效备注（云端优先）；按活动优先、PID 排序 |
 | `POST /api/admin/production-counters/start` | JSON `{pid,targetCount,note}` | 返回新任务；`targetCount` 为 >0 且 ≤10,000,000 的整数、`note` 必填 ≤200 字符、PID 必须在 `auth_codes` 存在且尚无计数任务；违反则 400 对应中文消息；写 `production_counter_started` |
 | `DELETE /api/admin/production-counters/:pid` | 路径 PID（URL 编码） | 删除任务及进度并写 `production_counter_cancelled`；返回 `{pid}`；不存在 400 `生产计数不存在` |
 
@@ -258,13 +259,14 @@ POST 的成功/失败响应也带同一组头；`/healthz` 与 `/api/admin/*` �
 
 | 方法与路径 | 请求 | 成功 `data` / 说明 |
 |---|---|---|
-| `GET /api/admin/pids` | `page`、`pageSize`、`search`（PID/备注） | `PageResult`，项含 `pid,remark,distributionActive(0/1),totalCodes,availableCodes,assignedCodes,lastDataAt,remarkUpdatedAt`；仅列出存在授权码的 PID，PID 不区分大小写升序；分页由 `numberParam` 宽松夹取 |
+| `GET /api/admin/pids` | `page`、`pageSize`、`search`（PID/生效备注） | `PageResult`，项含 `pid,remark,remarkSource('cloud'|'local'|'none'),distributionActive(0/1),totalCodes,availableCodes,assignedCodes,lastDataAt,remarkUpdatedAt`；`remark` 与 `remarkUpdatedAt` 取生效值及其来源时间，`search` 只匹配生效备注；仅列出存在授权码的 PID，PID 不区分大小写升序；分页由 `numberParam` 宽松夹取 |
 | `PUT /api/admin/pids/:pid/distribution` | JSON `{active:boolean}` | `{pid,distributionActive:boolean}`；非布尔 400 `active 必须是布尔值`；写 `updated` 审计（`entityType='pid'`） |
-| `GET /api/admin/pids/options` | — | `[{pid,remark}]`（存在授权码的 PID，供筛选/表单下拉） |
-| `PUT /api/admin/pids/:pid/remark` | JSON `{remark}` | `{pid,remark}`；trim 后 ≤200 字符；写 `updated` 审计；备注与库存独立 |
-| `POST /api/admin/pids/remarks/import` | multipart `file`：JSON 数组 `[{pid,remark}]`（可带 BOM） | `{total,created,updated,unchanged}`；校验失败 400 `{message:'产品备注文件校验失败',errors:[...]}`；重复 PID/超 200 字/字段类型错误给出行级错误 |
+| `GET /api/admin/pids/options` | — | `[{pid,remark}]`（存在授权码的 PID，`remark` 为生效备注，供筛选/表单下拉） |
+| `PUT /api/admin/pids/:pid/remark` | JSON `{remark}` | `{pid,remark,remarkSource,localRemark}`：仍只校验并写入本地 `pid_metadata`；`localRemark` 是刚保存的本地值，`remark`/`remarkSource` 是保存后的**生效值/来源**（该 PID 有云端备注时返回云端备注与 `'cloud'`）；trim 后 ≤200 字符；写 `updated` 审计（快照仍记录本地 before/after）；本地写入不会覆盖云端值 |
+| `POST /api/admin/pids/remarks/import` | multipart `file`：JSON 数组 `[{pid,remark}]`（可带 BOM） | `{total,created,updated,unchanged,cloudOverridden?}`：仍只写本地 `pid_metadata`；`cloudOverridden` 仅当被导入的 PID 中存在云端备注时出现，值为被云端覆盖的 PID 数；无云端覆盖时保持 `{total,created,updated,unchanged}` 精确结构；校验失败 400 `{message:'产品备注文件校验失败',errors:[...]}`；重复 PID/超 200 字/字段类型错误给出行级错误 |
 
 > 备注导出：`GET /api/admin/exports/pid-remarks`（§4.8）；原 `GET /api/admin/pids/remarks/export` 已移除。
+> 本地编辑与导入永远不写 `cloud_pid_remarks`；云端备注只由 §6.8 的拉取服务在成功拉取后整表替换。
 
 ### 6.3 授权码
 
@@ -337,15 +339,56 @@ ADB/Telnet 只接受 `pid` 是非空字符串；分配/复用仍走冻结设备�
 | `POST /api/admin/mirror/preview` | `Content-Type: application/gzip`，请求体为 Casdon 下载的完整 `.tar.gz` | 校验并暂存后返回 `{previewId,expiresAt,incoming,current,warnings}`；`incoming` 含 `snapshotId,generatedAt,appVersion,schemaVersion,mainSha256,mainBytes,archiveCount,archives,summary`；`warnings` 至少含 `将清除本地全部数据`；`previewId` 默认 30 分钟有效 |
 | `POST /api/admin/mirror/import` | JSON `{previewId}` | 仅镜像模式；自动备份当前库/归档 → 在当前连接单事务内替换全部表数据并同步 `sqlite_sequence`、校验外键 → 替换活跃归档目录与 `mirror-state.json`；返回 `{current,history}`。预览不存在/过期 404；正在导入 409；失败不改当前数据 |
 
-- 包内 `archiveSet` 必须与实际 `archives/<file>` 完全一致（文件、大小、哈希、`audit_logs` 行数）；`main.db` 必须与清单哈希/大小/schema_meta 一致；所有 SQLite 做 `quick_check`。旧 schema（v1/v2）只在暂存副本迁移到当前版本后导入；高于本程序 `LATEST_SCHEMA_VERSION` 的包 400 并提示升级。
+- 包内 `archiveSet` 必须与实际 `archives/<file>` 完全一致（文件、大小、哈希、`audit_logs` 行数）；`main.db` 必须与清单哈希/大小/schema_meta 一致；所有 SQLite 做 `quick_check`。旧 schema（v1/v2/v3）只在暂存副本迁移到当前版本后导入；高于本程序 `LATEST_SCHEMA_VERSION` 的包 400 并提示升级。
+- 当前 `LATEST_SCHEMA_VERSION = 4`：旧 v1/v2/v3 包只在暂存副本升级到 v4（v1/v2 补齐 v2 计数列、v3 导入台账与 v4 云端备注表/视图）后导入；`CORE_TABLES` 不包含云端备注新表，因此 v3 快照仍能通过核心表校验并预览升级。导入按当前 schema 动态替换全部表，`cloud_pid_remarks` 与 `cloud_pid_remarks_meta` 随快照替换（状态与数据一致）；v3 旧包升级后云端备注表为空。
 - 本地数据库结构不新增迁移表；镜像状态/历史保存在 `<dataDir>/mirror-state.json`；安全备份为 `<dataDir>/backups/pre-mirror-import-<stamp>.db` 与 `<stamp>-archives/`。导入成功后不重启、当前会话继续有效；旧归档不留在活跃目录。上传暂存位于 `<dataDir>/mirror-staging/`，过期后清理。
 - 镜像模式不会自动归档，也不会把导入的数据再次上报。本地镜像中的编辑只作用于本地，并在下次导入时整体替换。
+
+### 6.8 云端产品备注拉取（schema v4）
+
+> 契约来源：`shared/device-remarks.ts`（类型/常量）、`server/config.ts`（`parseDeviceRemarksPull`）、`server/services/device-remarks-pull-service.ts`、`server/routes/device-remarks-routes.ts`。Casdon 侧只读拉取接口为 `GET /api/device/auth_code/device_remarks/v1/remarks`（Bearer 令牌），响应 `{success:true,data:{version,items:[{pid,remark,updatedAt?}]}}`。
+
+#### 配置 `deviceRemarksPull`（仅 JSON 配置文件）
+
+```json
+"deviceRemarksPull": {
+  "url": "https://casdon.example.com/api/device/auth_code/device_remarks/v1",
+  "token": "<与 Casdon modules[\"device-remarks\"].pullToken 相同>",
+  "intervalMinutes": 30
+}
+```
+
+- 只在 `config.json` 读取，无 CLI/环境变量覆盖。`url` 缺失/null/空白（且为字符串）时彻底禁用拉取（token 丢弃），但仍校验 `intervalMinutes`；非字符串 `url`/`token` 分别报 `deviceRemarksPull.url`/`.token` 错误。
+- 配置后 `url` 必须是绝对 http/https 地址，不允许空白、query、hash、用户名/密码；去掉尾部 `/` 后路径必须以 `/api/device/auth_code/device_remarks/v1` 结尾（允许反向代理子路径前缀）。`token` 去首尾空白后必须非空。`intervalMinutes` 默认 30，整数 1–1440。所有错误信息均指明 `deviceRemarksPull.url` / `.token` / `.intervalMinutes`。
+- 拉取在 **normal 与 mirror 模式都启用**；未配置时不创建定时器。令牌只存在于配置对象中，不进入数据库、状态接口、日志或错误消息（错误信息会脱敏并截断）。`config.example.json` 默认禁用（url/token 空串、intervalMinutes 30）。
+
+#### 管理接口
+
+| 方法与路径 | 请求 | 成功 `data` / 说明 |
+|---|---|---|
+| `GET /api/admin/device-remarks/status` | — | `DeviceRemarksPullStatus`：`{configured,url,intervalMinutes,running,lastAttemptAt,lastSuccessAt,lastError,nextScheduledAt,version,count}`。`url` 仅在 `configured:true` 时返回且绝不含 token；`running` 为当前进行中的拉取；`lastAttemptAt/lastSuccessAt/lastError/version/count` 从数据库 `cloud_pid_remarks_meta` 实时读取（mirror 导入后也准确）；`nextScheduledAt` 来自内存定时器（未配置/未调度时为 null）；未配置且尚无同步记录时返回安全默认值 |
+| `POST /api/admin/device-remarks/sync` | 无 body | 与定时任务共用单飞锁执行一次全量拉取；成功返回 `{status:<上面的状态对象>, result:{count,version}}`。未配置 → 400 `{success:false,message:'未配置云端备注拉取'}`；正在运行 → 409 `{success:false,message:'云端备注拉取正在进行中'}`；失败 → 502 `{success:false,message:'拉取失败：<脱敏 message>'}`。管理路由在所有模式下注册（mirror 允许手动同步），两者均需管理员 Cookie（未登录 401） |
+
+#### 拉取行为
+
+- 配置后启动约 100ms 先拉取一次，之后每 `intervalMinutes` 分钟一次；定时器 `unref()`，`onClose` 清理。定时失败只记录（状态 + `console.error`），不抛出、不阻塞业务。
+- 请求：`GET ${url}/remarks`，头 `Authorization: Bearer <token>`、`Accept: application/json`；默认超时 30s（配置 `requestTimeoutMs: 0` 可禁用，测试可注入）；响应体上限 2 MiB，最多 5000 条。
+- 响应校验（任一失败即整次失败，不写部分数据）：HTTP 2xx；JSON `{success:true,data}`；`data.version` 为非空字符串且 ≤128；`data.items` 为数组；每项为对象且 `pid`/`remark` 为字符串、`updatedAt` 可选字符串；`pid` 经 `normalizePid`（去空白、非空、≤100）；`remark` 去空白后非空且 ≤200；同一 PID 重复即失败。`updated_at` 取非空 `updatedAt`，否则当前时间。
+- 每次尝试先写 `last_attempt_at = now ISO`。成功时在**一个事务**内 `DELETE FROM cloud_pid_remarks` → 逐条插入 → 更新 meta（`version`、`last_success_at`、`last_error=NULL`、`item_count`、`updated_at`）；拉取到空数组同样清空全部云端备注并回退本地。失败时只更新 `last_error`/`updated_at`，**保留已有云端备注、版本、上次成功时间与数量**；错误去掉令牌与 `Bearer` 片段并截断后持久化。
+- 单飞互斥：`runOnce()` 返回 `{status:'ok',result:{count,version}} | {status:'busy'} | {status:'disabled'} | {status:'error',message}`；手动与定时共享同一锁。
+
+#### 云端优先语义（`effective_pid_remarks`）
+
+- 迁移 v4 新建 `cloud_pid_remarks(pid,remark,updated_at)`、`cloud_pid_remarks_meta(id=1,version,last_attempt_at,last_success_at,last_error,item_count,updated_at)` 与视图 `effective_pid_remarks(pid,remark,source,updated_at)`；优先级 **云端 `cloud_pid_remarks` > 本地 `pid_metadata` > 空**，`source` 为 `'cloud'|'local'`。
+- 统一读取该视图的入口：`AuthCodeRepository`（`list`、`listAllocations`、`listAllocationPage`、`listAllocationsForExport` 的 `pid_remark` 子查询与 `allocationFacets`）、`AuditArchiveService`（`archiveMonth` 写入的 `pid_remark` 与 `queryLogs` 非归档实时查询；已归档日志使用存档里的 `pid_remark` 快照，不改写）、`PidService`（`list`/`options`/`exportRemarks`）、`ProductionCounterService`（`list`/`get`）、`RecordService.liveLogUnion`（实时操作记录 join/搜索/返回；归档分支保持存值）。
+- 本地写入仍只写 `pid_metadata`（`updateRemark`、`importRemarks`）；云端表只由拉取服务在成功拉取后替换。`exportRemarks()` 导出生效值并包含仅云端存在的 PID；云端删除后下一次拉取即回退本地值或空。导入/导出与云端的交互见 §4.8 与 §6.2。
+- 管理端与前端：PID 清单页仅在 `configured:true` 时显示云端状态条（云端备注数、已同步时间、失败原因、“立即拉取”），云端行展示备注文本 + “云端”徽标且不可本地编辑；导入提示在 `cloudOverridden > 0` 时追加“N 条由云端备注优先”。测试见 `tests/device-remarks-{config,pull,priority,ui}.test.ts` 与 `tests/db-migration.test.ts`、`tests/mirror-import.test.ts`。
 
 ## 7. 前端适配层（无旧后端回退）
 
 - 所有页面请求经 `web/api/*` 适配器；`client.ts` 统一处理 JSON 内容类型、错误归一（`ApiError{message,status,details?,code?}`）、401 → `auth:expired`（登录请求与会话探测除外）、下载。
 - **v2.1.0 起不再做旧后端 404 探测/回退**：`recordsApi` 直接请求当前路径（`/record-schema`、`/records/allocations`、`/records/allocations/facets`、`/records/logs`、`/records/log-archives`、`/exports/allocations`、`/exports/logs`）；`importApi` 直接请求 `/imports/preview`、`/imports`，不再为旧后端补默认字段；`legacyLogToRecord` 已删除。任何 404 都按普通 `ApiError` 走错误态。
-- 当前适配映射：`pidsApi` → `/pids*`、`/pids/remarks/import`、设备接口；`codesApi` → `/codes*`；`countersApi` → `/production-counters*`；`hardwareApi` → `/adb/*`、`/telnet/*`；`exportsApi` → `/imports/template`、`/exports/assigned`、`/exports/pid-remarks`；`recordsApi` / `importApi` 如上。
+- 当前适配映射：`pidsApi` → `/pids*`、`/pids/remarks/import`、设备接口；`codesApi` → `/codes*`；`countersApi` → `/production-counters*`；`hardwareApi` → `/adb/*`、`/telnet/*`；`exportsApi` → `/imports/template`、`/exports/assigned`、`/exports/pid-remarks`；`deviceRemarksApi` → `/device-remarks/status`、`/device-remarks/sync`；`recordsApi` / `importApi` 如上。
 - 元数据：页面以随包的 `shared/record-config.ts` 作为初始元数据渲染，并在 `GET /api/admin/record-schema` 成功后替换为服务端响应；schema 请求失败时保留随包元数据（同一份共享配置，不是旧后端兼容回退）。其他数据请求失败按页面错误态/重试处理（例如最近批次加载失败显示错误与重试，不再返回空列表）。
 - 401：页面收到 `auth:expired` 清空会话并跳转 `/login?redirect=…`；路由守卫在进入前调用 `/api/admin/session`。`downloadFile` 保留 Cookie 鉴权并解析 `Content-Disposition`。
 
@@ -355,14 +398,14 @@ ADB/Telnet 只接受 `pid` 是非空字符串；分配/复用仍走冻结设备�
 
 ```bash
 yarn typecheck
-yarn test                                   # 26 文件 / 171 用例；含 data-upload(18) / mirror-import(15) / mirror-routes(7) / auth-mode(14) 等
+yarn test                                   # 30 文件 / 209 用例；含 device-remarks-config(7) / device-remarks-pull(10) / device-remarks-priority(9) / device-remarks-ui(9) / data-upload(18) / mirror-import(17) / mirror-routes(7) / auth-mode(14) 等
 node scripts/verify-frozen-endpoints.mjs    # 基线 tests/fixtures/frozen-endpoint-baseline.json；结果写 artifacts/
 yarn build
 ```
 
 - 新增管理接口：放进 `server/app.ts`（鉴权 hook 之后）或 `server/routes/record-routes.ts`；`shared/contracts.ts` 定义契约；页面通过 `web/api/` 适配；错误用 `HttpError`/`badRequest`/`notFound` 或让 UNIQUE 冲突走统一映射。
 - 参数校验返回 400、资源不存在 404、唯一冲突 409；不要泄露堆栈/内部路径；管理接口不要新增无鉴权路由。**不要恢复已移除的旧路径、旧别名或旧后端回退**；接口变更同步 `tests/records-api.test.ts`（含旧端点 404 断言）、前端适配层、本文件与 `.agents/`。
-- 新增接口后同步相应测试、前端适配层与文档。当前测试基线：`records-api.test.ts` 14 项、数据上报 18 项、镜像导入 15 项、镜像/常规路由守卫 7 项、配置/包工具/前端模式等共 171 项。
+- 新增接口后同步相应测试、前端适配层与文档。当前测试基线：`records-api.test.ts` 14 项、`db-migration.test.ts` 11 项、镜像导入 17 项、云端备注配置/拉取/优先级/前端 7+10+9+9 项、数据上报 18 项、镜像/常规路由守卫 7 项等共 30 文件 / 209 项；干净克隆无 `data/` 时 207 passed + 2 skipped。
 
 **快速自测（PowerShell / curl 均可）**：
 
@@ -393,6 +436,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -b cookie.txt http://127.0.0.1:8080/api
 | 冻结接口与业务规则 | [../.agents/business-rules.md](../.agents/business-rules.md) · `server/app.ts` · `tests/device-api.test.ts` · `tests/endpoint-contract.test.ts` |
 | 当前管理路由与契约 | `server/app.ts` · `server/routes/record-routes.ts` · `shared/contracts.ts` · `shared/record-config.ts` · `tests/records-api.test.ts` |
 | 数据联动与镜像 | `shared/data-link.ts` · `server/services/{data-upload-service,mirror-service,tar-gzip,snapshot-utils}.ts` · `server/routes/data-link-routes.ts` · `tests/{data-upload,mirror-import,mirror-routes,tar-gzip,data-link-config}.test.ts` |
+| 云端产品备注 | `shared/device-remarks.ts` · `server/services/device-remarks-pull-service.ts` · `server/routes/device-remarks-routes.ts` · `web/api/deviceRemarksApi.ts` · `tests/device-remarks-{config,pull,priority,ui}.test.ts` |
 | 导入/批次/归档数据语义 | [data-and-records.md](data-and-records.md) · `server/services/excel-service.ts` · `server/services/import-batch-service.ts` · `server/services/record-service.ts` |
 | 前端适配与回归 | `web/api/*.ts` · `tests/records-api.test.ts` · `tests/import-batch.test.ts` |
 | v2.1.0 接口变更（旧接口移除） | [page-redesign/README.md](page-redesign/README.md) 顶部“后续变更（2026-12-24，v2.1.0）”· [page-redesign/01-规范与改造清单.md](page-redesign/01-规范与改造清单.md) §7（历史） |

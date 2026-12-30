@@ -26,6 +26,8 @@ import { registerRecordRoutes } from './routes/record-routes.js'
 import { DataUploadService, type DataUploadLogger } from './services/data-upload-service.js'
 import { MirrorService, type MirrorServiceHooks } from './services/mirror-service.js'
 import { registerDataLinkRoutes } from './routes/data-link-routes.js'
+import { DeviceRemarksPullService, type DeviceRemarksPullLogger } from './services/device-remarks-pull-service.js'
+import { registerDeviceRemarksRoutes } from './routes/device-remarks-routes.js'
 import { resolveDeploymentMode } from './config.js'
 import { DEFAULT_IMPORT_ENVIRONMENT } from '../shared/import-environment.js'
 
@@ -37,6 +39,9 @@ export interface AppOptions {
   now?: () => Date
   dataUpload?: { initialDelayMs?: number; intervalMs?: number; requestTimeoutMs?: number; logger?: DataUploadLogger }
   mirror?: { previewTtlMs?: number; limits?: { maxCompressedBytes?: number; maxDecompressedBytes?: number }; hooks?: MirrorServiceHooks; logger?: { error(...args: unknown[]): void } }
+  deviceRemarksPull?: { initialDelayMs?: number; intervalMs?: number; requestTimeoutMs?: number; logger?: DeviceRemarksPullLogger }
+  /** Synonym for `deviceRemarksPull` (same injection seams). */
+  deviceRemarks?: { initialDelayMs?: number; intervalMs?: number; requestTimeoutMs?: number; logger?: DeviceRemarksPullLogger }
 }
 
 export async function buildApp(config:AppConfig,database=new Database(config.databasePath),options:AppOptions={}) {
@@ -60,11 +65,14 @@ export async function buildApp(config:AppConfig,database=new Database(config.dat
   // Auth data upload (normal only; no-op when url is empty) and local mirror import (mirror only; status readable in both modes).
   const dataUpload=new DataUploadService({database,dataDir:config.dataDir,config,fetchImpl:options.fetchImpl,now:options.now,initialDelayMs:options.dataUpload?.initialDelayMs,intervalMs:options.dataUpload?.intervalMs,requestTimeoutMs:options.dataUpload?.requestTimeoutMs,logger:options.dataUpload?.logger})
   const mirror=new MirrorService({database,dataDir:config.dataDir,config,now:options.now,previewTtlMs:options.mirror?.previewTtlMs,limits:options.mirror?.limits,hooks:options.mirror?.hooks,logger:options.mirror?.logger})
+  // Cloud product remarks: scheduled + manual pull, enabled in BOTH normal and mirror modes when configured.
+  const remarksOptions=options.deviceRemarksPull??options.deviceRemarks
+  const deviceRemarksPull=new DeviceRemarksPullService({database,config,fetchImpl:options.fetchImpl,now:options.now,initialDelayMs:remarksOptions?.initialDelayMs,intervalMs:remarksOptions?.intervalMs,requestTimeoutMs:remarksOptions?.requestTimeoutMs,logger:remarksOptions?.logger})
   const runArchive=()=>{try{const result=auditArchives.archive();if(result.archived)console.log(`已自动归档 ${result.archived} 条审计日志。`)}catch(error){console.error('审计日志自动归档失败，主库数据未删除：',error)}}
   // Mirror mode never auto-archives (the active archive directory is maintained by mirror imports only).
   let archiveTimer:ReturnType<typeof setInterval>|undefined
   if(!mirrorMode){runArchive();archiveTimer=setInterval(runArchive,24*60*60*1000);archiveTimer.unref()}else{try{mirror.cleanupExpiredStaging()}catch{/* cleanup is best effort */}}
-  app.addHook('onClose',()=>{if(archiveTimer)clearInterval(archiveTimer);dataUpload.close();database.close()})
+  app.addHook('onClose',()=>{if(archiveTimer)clearInterval(archiveTimer);dataUpload.close();deviceRemarksPull.close();database.close()})
   app.addHook('onSend',async(request,reply,payload)=>{if(request.url.startsWith('/api/device/')){reply.headers({'access-control-allow-origin':'*','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'Content-Type, Authorization','access-control-max-age':'86400'});if(request.method==='POST'&&request.url.startsWith('/api/device/authorize'))logDeviceExchange(request,reply,payload,deviceRequests.get(request),config.timeZone)}return payload})
   // Device distribution is a normal-mode surface; mirror deployments leave these routes unregistered (unmatched API → 404).
   if(!mirrorMode){
@@ -116,10 +124,14 @@ export async function buildApp(config:AppConfig,database=new Database(config.dat
   registerRecordRoutes(app,{importBatches,records,exports:recordExports,auditArchives,exportPidRemarks:()=>pids.exportRemarks()})
   // Data upload status/manual-run and mirror preview/import/status routes; registered after the preHandler so they share its auth.
   registerDataLinkRoutes(app,{upload:dataUpload,mirror})
+  // Cloud product-remark sync status/manual-pull routes; registered after the preHandler so they share its auth.
+  registerDeviceRemarksRoutes(app,{pull:deviceRemarksPull})
 
   if(existsSync(config.publicDir)){await app.register(fastifyStatic,{root:config.publicDir,wildcard:false});app.setNotFoundHandler((request,reply)=>{if(request.method==='GET'&&!request.url.startsWith('/api/'))return reply.sendFile('index.html');return reply.code(404).send({success:false,message:'接口不存在'})})}
   // Normal mode + configured url: run once shortly after startup, then every intervalMinutes (unref'd timer cleared on close).
   dataUpload.start()
+  // Configured cloud remark pull: run once shortly after startup (both modes), then every intervalMinutes.
+  deviceRemarksPull.start()
   return app
 }
 

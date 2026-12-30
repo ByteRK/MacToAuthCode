@@ -67,7 +67,7 @@ describe('design system constraints', () => {
       expect(source, `${file} still uses ElMessage`).not.toMatch(/ElMessage(Box)?\b/)
       expect(source, `${file} still uses fetch directly`).not.toMatch(/\bfetch\s*\(/)
     }
-    const adapterFiles = ['authApi.ts', 'codesApi.ts', 'pidsApi.ts', 'importApi.ts', 'recordsApi.ts', 'countersApi.ts', 'hardwareApi.ts', 'exportsApi.ts', 'dashboardApi.ts', 'mirrorApi.ts', 'dataUploadApi.ts']
+    const adapterFiles = ['authApi.ts', 'codesApi.ts', 'pidsApi.ts', 'importApi.ts', 'recordsApi.ts', 'countersApi.ts', 'hardwareApi.ts', 'exportsApi.ts', 'dashboardApi.ts', 'mirrorApi.ts', 'dataUploadApi.ts', 'deviceRemarksApi.ts']
     for (const file of adapterFiles) {
       expect(statSync(join('web/api', file)).size, `${file} should exist`).toBeGreaterThan(100)
     }

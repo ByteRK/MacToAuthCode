@@ -15,5 +15,10 @@
     "url": "",
     "token": "",
     "intervalMinutes": 300
+  },
+  "deviceRemarksPull": {
+    "url": "",
+    "token": "",
+    "intervalMinutes": 30
   }
 }

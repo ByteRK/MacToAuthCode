@@ -2,7 +2,7 @@
 
 > **文档定位**：本地开发、脚本命令、Vitest/类型检查/构建、冻结接口基线比对、真实 Chrome E2E 与几何回归、验证矩阵、常见开发任务步骤、当前工作状态与发版前检查。
 > **适用读者**：参与开发/测试的工程师、QA、需要改代码或跑回归的 AI 代理。
-> **最后更新**：2026-12-30（`2.3.0`，新增数据上报、归档同步与本地镜像）。规则速查见 [../.agents/development.md](../.agents/development.md) 与 [../.agents/pitfalls.md](../.agents/pitfalls.md)；E2E 运行细节见 [../tests/e2e/README.md](../tests/e2e/README.md)；历史结果见 [page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md) 与顶部日期补记。
+> **最后更新**：2026-12-30（`2.4.0`，新增云端产品备注拉取与 schema v4；数据上报、归档同步与本地镜像是 2.3.0）。规则速查见 [../.agents/development.md](../.agents/development.md) 与 [../.agents/pitfalls.md](../.agents/pitfalls.md)；E2E 运行细节见 [../tests/e2e/README.md](../tests/e2e/README.md)；历史结果见 [page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md) 与顶部日期补记。
 
 ## 1. 环境与工具链
 
@@ -15,14 +15,14 @@
 | 前端 | Vue 3.5、Element Plus 2.11、Vue Router 4.5；无 Pinia/其他状态库；无 Lucide/其他图标库 |
 | 测试 | Vitest 3（node 环境、`tests/**/*.test.ts`、单用例 15s 超时）；真实 Chrome + `.qa/` 隔离的 `playwright-core` 1.66 / `axe-core` 4.14 |
 | 平台 | 当前验证环境 Windows + PowerShell；`node:sqlite`、脚本与命令均按跨平台写法；Windows 细节见 §9 |
-| 版本 | `package.json#version = 2.3.0`（tag `v2.3.0`）；分支 `master`；提交/推送状态以 `git` 为准（见 §8） |
+| 版本 | `package.json#version = 2.4.0`（tag `v2.4.0`）；分支 `master`；提交/推送状态以 `git` 为准（见 §8） |
 
 ## 2. 快速开始与脚本
 
 ```bash
 yarn install
 yarn dev            # 先 yarn build:web，再 tsx watch server/main.ts
-yarn test           # 当前 26 文件 / 171 用例
+yarn test           # 当前 30 文件 / 209 用例
 yarn typecheck      # vue-tsc --noEmit + tsc -p tsconfig.server.json --noEmit
 yarn build          # typecheck → build:web → build:server
 yarn start          # node --experimental-sqlite dist/server/main.js
@@ -54,9 +54,9 @@ yarn start          # node --experimental-sqlite dist/server/main.js
 
 ## 4. 自动化测试（Vitest / 类型 / 构建 / 冻结基线）
 
-**最新结果（2026-12-30，本地复跑）**：`yarn test` **26 文件 / 171 用例全部通过**。原有 20 文件 100 项（含 `records-api` 只增了会话字段断言）基础上，新增数据联动/镜像 56 项、前端模式/上报/镜像适配 14 项、design-system 等扩展 1 项；`yarn typecheck`、`yarn build` 与 `node scripts/verify-frozen-endpoints.mjs`（`ok:true`）均通过。真实双服务端到端联调（常规模式自动/手动上报、归档单独上传、Casdon 完整包下载、镜像预览/导入与备份、重复导入）另行在隔离临时目录执行通过。
+**最新结果（2026-12-30，本地复跑）**：`yarn test` **30 文件 / 209 用例全部通过**。在原有 26 文件 / 171 用例基线上，新增云端产品备注 35 项（`device-remarks-config` 7、`device-remarks-pull` 10、`device-remarks-priority` 9、`device-remarks-ui` 9），并因 schema v4 给 `db-migration` 增加 v3→v4 用例（10→11 项）、`mirror-import` 增加云端备注表/状态随镜像替换与 v3 包预览升级用例（15→17 项）；`yarn typecheck`、`yarn build` 与 `node scripts/verify-frozen-endpoints.mjs`（`ok:true`）均通过。此前真实双服务端到端联调（常规模式自动/手动上报、归档单独上传、Casdon 完整包下载、镜像预览/导入与备份、重复导入）在隔离临时目录执行通过；云端备注另用构建产物 + 本地假 Casdon 做过真实 HTTP 冒烟（临时数据目录与合成令牌：启动拉取、手动拉取、云端优先、空拉取回退本地、未登录 401、令牌未出现在状态/日志），测试内由 `tests/device-remarks-pull.test.ts` 的假 Casdon 与镜像用例持续覆盖。
 
-> **干净克隆 / CI 注意**：CI 的 checkout 不包含被忽略的 `data/`；两个依赖本机真实快照的用例（`db-migration.test.ts` 的“真实数据副本”、`records-api.test.ts` 的“真实 audit-2026-08.db”）使用 `it.skipIf` 自动跳过，CI 预计为 **169 passed + 2 skipped**（26 文件，退出码 0）。本地有 `data/` 时 171 项全部运行并通过；也可用 `AUTH_TEST_DATA_DIR` 指向只读快照副本。不要为了“全绿数字”移除这两个跳过保护或把生产数据提交进仓库。所有新增数据联动/镜像测试均只用临时目录与合成数据库，不读取真实 `data/`。
+> **干净克隆 / CI 注意**：CI 的 checkout 不包含被忽略的 `data/`；两个依赖本机真实快照的用例（`db-migration.test.ts` 的“真实数据副本”、`records-api.test.ts` 的“真实 audit-2026-08.db”）使用 `it.skipIf` 自动跳过，CI 预计为 **207 passed + 2 skipped**（30 文件，退出码 0）。本地有 `data/` 时 209 项全部运行并通过；也可用 `AUTH_TEST_DATA_DIR` 指向只读快照副本。不要为了“全绿数字”移除这两个跳过保护或把生产数据提交进仓库。所有新增数据联动/镜像/云端备注测试均只用临时目录、合成数据库与假 Casdon 响应，不读取真实 `data/` 或真实令牌。
 
 | 测试文件 | 用例 | 锁定内容 |
 |---|---:|---|
@@ -66,7 +66,7 @@ yarn start          # node --experimental-sqlite dist/server/main.js
 | `excel-import.test.ts` | 6 | 模板三列、预览/重复、导入、偏小 dimension、默认 PID 规则、导入环境后缀（prod/test/dev）与按最终 PID 去重 |
 | `import-batch.test.ts` | 7 | 250 行仅 1 摘要、3 类重复、同批合并、失败批次、事务回滚、`runKey` 幂等/失败重放、旧构造兼容 |
 | `records-api.test.ts` | 14 | 管理鉴权与新接口 401；**9 条旧端点已登录访问 404（未登录访问 `/api/admin/*` 仍先 401，含已移除路径；独立包冒烟验证）**；allocations 查询/排序/分页/facets；真实归档 4309→2310 与归档列表（无 `data/` 时 skipIf）；batch 列表/详情/行；配置驱动导出、`exports/assigned`/`exports/pid-remarks`/`imports/template`；**别名移除**（`page_size`/单数 `action` 忽略）；**imports camelCase only + fileName 回退 + environment（test/dev 后缀、非法值 400）**；错误码 |
-| `db-migration.test.ts` | 9 | v2→v3 迁移/回填/幂等、checksum 篡改、失败回滚+重试、备份失败中止、fresh 链、无 `schema_meta`、**真实 `data/` 副本（无 `data/` 时 skipIf）**、结构修复、CLI status/migrate/restore |
+| `db-migration.test.ts` | 11 | v2→v4 迁移/回填/幂等、**v3→v4 升级（保留旧数据、新表/视图/meta 行与视图优先级）**、checksum 篡改、失败回滚+重试、备份失败中止、fresh 链、无 `schema_meta`、**真实 `data/` 副本（无 `data/` 时 skipIf，按源版本自适应 v2/v3/v4）**、结构修复、CLI status/migrate/restore |
 | `record-config.test.ts` | 4 | 共享资源完整、唯一键、渲染器已登记、动作元数据、导出字段路径 |
 | `merge-records.test.ts` | 4 | 操作记录自动刷新按 key 合并、新批次入顶、页边界、升降序 |
 | `auth-redirect.test.ts` | 2 | 登录后 redirect 仅站内，拒绝协议相对/反斜杠/登录循环 |
@@ -80,9 +80,13 @@ yarn start          # node --experimental-sqlite dist/server/main.js
 | `data-link-config.test.ts` | 9 | `deploymentMode`（normal/mirror/非法）、`authDataUpload`（url 空禁用、url 非空 token 必填、地址/周期校验、默认 300、尾斜杠处理） |
 | `tar-gzip.test.ts` | 7 | 自实现 ustar + gzip 编解码、路径穿越/绝对路径/软硬链接/重复条目/坏校验和/截断/体积上限 |
 | `data-upload.test.ts` | 18 | 归档按内容变化上传/跳过/裁剪、重启去重、WAL 一致快照、422 清状态重传并重试、5xx/网络失败与令牌脱敏、单飞/定时/关闭、状态原子写 |
-| `mirror-import.test.ts` | 15 | 完整包预览/确认导入、安全备份、单事务整库替换（含序列/外键/行数）、旧 schema 暂存迁移、活跃归档目录清理、提交窗口/备份失败回滚、并发 409、预览过期、坏包与篡改拒绝、历史 30 条 |
+| `mirror-import.test.ts` | 17 | 完整包预览/确认导入、安全备份、单事务整库替换（含序列/外键/行数）、旧 schema（v1/v2/v3→v4）暂存迁移（**v3 包不含云端表仍可通过 CORE_TABLES**）、**云端备注表与 sync meta 随快照替换并经状态/PID/导出接口读取**、活跃归档目录清理、提交窗口/备份失败回滚、并发 409、预览过期、坏包与篡改拒绝、历史 30 条 |
 | `mirror-routes.test.ts` | 7 | 镜像模式禁用设备/adb/telnet/PID 分发/计数启停路由、服务层拒绝分配、不上报/不自动归档、正常模式兼容、真实 HTTP gzip 流式 preview/import |
 | `auth-mode.test.ts` | 14 | 前端 session 模式字段、旧 payload 回退、路由/导航模式守卫、data-upload 与 mirror API 适配、gzip body/Content-Type |
+| `device-remarks-config.test.ts` | 7 | `deviceRemarksPull` 默认禁用/30 分钟；空 url 禁用并丢弃 token；非法对象/url（后缀、凭据、query/hash/空白）/token/interval；仅配置文件（忽略 CLI/环境变量）；mirror 可配置；`config.example.json` 禁用 |
+| `device-remarks-pull.test.ts` | 10 | 401/未配置 400、手动拉取线格式与状态持久化（不含 token）、启动+定时+关闭、mirror 定时/手动、失败保留旧云端值+错误脱敏截断、单飞 409、空列表清空并回退、20 类坏响应原子拒绝、超时、`runOnce` 四种结果 |
+| `device-remarks-priority.test.ts` | 9 | PID list/search/options 与 `remarkSource`、auth codes 四处查询+facets、生产计数、实时操作记录/搜索、归档写入与归档存值、导出含 cloud-only、`updateRemark` 有效值/localRemark/审计、`importRemarks` 的 `cloudOverridden`、PID 管理接口返回字段与导出 |
+| `device-remarks-ui.test.ts` | 9 | `deviceRemarksApi` status/sync 与 PID 适配器、错误透传、PID 页云端状态条/只读云端行/徽标/导入提示静态约束、云端样式仅 tokens/`color-mix()` 且移动端适配、不新增页面/路由/导航/图标 glyph |
 
 - 运行：`yarn test`；单文件用 `node ./node_modules/vitest/vitest.mjs run tests/<name>.test.ts`。`vitest.config.ts` 只含 `tests/**/*.test.ts`（不含 `tests/e2e`）。
 - 测试数据安全：单测用 `mkdtempSync` 临时库；`db-migration.test.ts` 的“真实数据副本”用例先复制 `data/` 的主库、`-wal`、`-shm` 与归档到临时目录（并比对原始文件哈希），再在副本上迁移/断言；没有测试会写真实 `data/`。不要在测试中改成直连 `data/`。
@@ -170,6 +174,7 @@ node scripts/verify-form-alignment.mjs
 | 数据库 / 迁移 / 回填 | `db-migration`、`import-batch`、`records-api`；在隔离副本演练 `db:status`/`db:migrate`/`db:restore`；绝不写 live data |
 | 配置 / 启动 / 打包 | `config.test.ts`、`yarn build`、必要时 `yarn package:standalone` 冒烟并核对包根 `DEPLOYMENT.md`；核对 `config.example.json`、`deploy/`、`deploy/DEPLOYMENT.md`、`docs/operations.md` |
 | 数据上报 / 归档同步 / 镜像模式 | `yarn typecheck`、`yarn test`（重点 `data-link-config`、`tar-gzip`、`data-upload`、`mirror-import`、`mirror-routes`、`auth-mode`）、`yarn build`、`node scripts/verify-frozen-endpoints.mjs`；真实双服务联调时用临时目录与合成数据库，绝不使用真实 `data/` 或真实供应商令牌 |
+| 云端产品备注拉取 / 云端优先 | `yarn typecheck`、`yarn test`（`device-remarks-config`、`device-remarks-pull`、`device-remarks-priority`、`device-remarks-ui`、`db-migration`、`mirror-import`、`design-system`）、`yarn build`、冻结脚本；涉及配置/部署同步 `docs/operations.md`、`deploy/DEPLOYMENT.md`、`config.example.json`、`.agents/configuration.md`；拉取联调只用临时目录、合成备注与假令牌 |
 | 发版/标签 | 先读 [../.agents/git-release.md](../.agents/git-release.md)；版本/构建/测试/打包/标签一致性；tag workflow 会校验包内 `DEPLOYMENT.md` |
 
 ## 7. 常见开发任务与约束
@@ -177,8 +182,9 @@ node scripts/verify-form-alignment.mjs
 - **新增记录字段**：在 `shared/record-config.ts` 对应资源加 `columns/filters/formFields/detailFields/exportFields`；复用已有 renderer；只有新视觉类型才改 `RecordCell.vue` + `RECORD_RENDERERS`。前端组件自动消费；**搜索/筛选 SQL 仍需在 `RecordService`/仓储补**；导出自动使用 `exportFields`。详见 [data-and-records.md §4](data-and-records.md#4-记录模型单一配置源)。
 - **新增审计动作**：`AUDIT_ACTIONS` 加 `{key,label,tone,filterable}`；写入用 `AuditService.record`；日志标签/筛选/导出自动生效。不要恢复已下线动作的写入。
 - **新增页面**：在 `web/navigation.ts` + `web/router.ts` 注册（页面视图必须 `() => import(...)` 懒加载）；在 `web/api/` 加适配器（视图禁止直接 `fetch`/拼 `/api/`、禁止 `ElMessage(Box)`）；样式写 `web/styles/pages-*.css`（禁止 `<style>`、禁止散落视觉值）；交互复用 `Record*`/`AppDialog`/`ConfirmDialog`/`AppDrawer`/`StatePanel`/`useToast`/`useAutoRefresh`；新增语义图标同步 FA 子集与 `tests/design-system.test.ts`。详见 [../.agents/frontend.md](../.agents/frontend.md)。
-- **新增管理接口**：`server/app.ts`（鉴权 hook 之后）或 `server/routes/record-routes.ts`；数据上报/镜像接口放在 `server/routes/data-link-routes.ts` 并由 `app.ts` 注册。类型进 `shared/contracts.ts` 或 `shared/data-link.ts`；错误用 `HttpError`/`badRequest`/`notFound` 或统一 UNIQUE→409 映射；页面经 `web/api/` 调用；补对应测试与 [api.md](api.md)。**只加当前路径**：不得恢复 v2.1.0 移除的 9 条旧路径、`page_size`、单数 `action`、导入 snake_case 字段或前端 404 回退；**不要改变常规模式冻结路由/helpers 的契约**；`DistributionService` 只能在镜像模式（选项为真）走独立拒绝守卫，常规路径行为/时序/错误码必须保持不变。
-- **新增迁移**：只能追加版本（v4…）并提升 `LATEST_SCHEMA_VERSION`，不可改 v1–v3 的 SQL/revision/checksum；只增表/索引/回填，不改写旧表；补 `tests/db-migration.test.ts`（fresh/旧库/幂等/失败回滚/备份失败/checksum）；真实数据用副本。步骤见 [data-and-records.md §9](data-and-records.md#9-迁移与数据变更检查清单)。
+- **新增管理接口**：`server/app.ts`（鉴权 hook 之后）或 `server/routes/record-routes.ts`；数据上报/镜像接口放在 `server/routes/data-link-routes.ts`、云端备注接口放在 `server/routes/device-remarks-routes.ts` 并由 `app.ts` 注册（均在会话 hook 之后）。类型进 `shared/contracts.ts`、`shared/data-link.ts` 或 `shared/device-remarks.ts`；错误用 `HttpError`/`badRequest`/`notFound` 或统一 UNIQUE→409 映射；页面经 `web/api/` 调用；补对应测试与 [api.md](api.md)。**只加当前路径**：不得恢复 v2.1.0 移除的 9 条旧路径、`page_size`、单数 `action`、导入 snake_case 字段或前端 404 回退；**不要改变常规模式冻结路由/helpers 的契约**；`DistributionService` 只能在镜像模式（选项为真）走独立拒绝守卫，常规路径行为/时序/错误码必须保持不变。
+- **新增迁移**：只能追加版本（v5…）并提升 `LATEST_SCHEMA_VERSION`，不可改 v1–v4 的 SQL/revision/checksum；只增表/索引/回填，不改写旧表；补 `tests/db-migration.test.ts`（fresh/旧库/幂等/失败回滚/备份失败/checksum）；真实数据用副本。步骤见 [data-and-records.md §9](data-and-records.md#9-迁移与数据变更检查清单)。
+- **云端产品备注**：配置解析在 `server/config.ts` 的 `parseDeviceRemarksPull`（仅 JSON 文件）；拉取/状态在 `DeviceRemarksPullService`，接口在 `server/routes/device-remarks-routes.ts`；所有备注读取必须走 `effective_pid_remarks` 视图（新代码不要直接读 `pid_metadata.remark`），本地写入只写 `pid_metadata`；令牌不得进入数据库/状态/日志/错误。完整约定见 [api.md §6.8](api.md#68-云端产品备注拉取schema-v4) 与 `tests/device-remarks-*.test.ts`。
 - **导入/审计约束**：每次导入 run 只写 1 条 `imported` 摘要审计（`entity_type='import_batch'`）；不要恢复逐条 `imported`；同批合并与 `runKey` 幂等不可回退；归档库只读、不回填；旧 `audit_logs` 行保留。
 - **导入/导出路径（v2.1.0 清理后）**：`POST /api/admin/imports/preview`、`POST /api/admin/imports`、`GET /api/admin/imports/template`、`GET /api/admin/exports/{allocations,assigned,pid-remarks,logs}`、`GET /api/admin/records/log-archives`；导入只认 camelCase（`sourceBatch/defaultPid/environment/runKey/batchKey/fileName`，`fileName` 缺省回退上传文件名）；`environment` 缺省 `prod`，`test`/`dev` 追加 `_test`/`_dev`；旧 `/import*`、`/export/*`、`/pids/remarks/export`、`/log-archives` 已移除。
 - **部署指引**：最终用户部署文档源是 `deploy/DEPLOYMENT.md`；`tools/build-standalone.mjs` 把它复制到 `release/AuthCodePlatform/DEPLOYMENT.md`（包根目录）；tag workflow 的 `Verify Deployment Guide In Package` 在打包前校验文件存在且 ≥1,000 字节，缺失/过小会导致构建失败。改发行包内容、启动、服务安装、备份/升级/回滚步骤时同步该文件与 `docs/operations.md`；不要把它漏出包外。
@@ -189,13 +195,13 @@ node scripts/verify-form-alignment.mjs
 
 | 项 | 状态 |
 |---|---|
-| 版本 / 分支 | `2.3.0`（tag `v2.3.0`）/ `master`；提交、推送与标签状态以 `git` 为准（本文不写死；发版前按 [../.agents/git-release.md](../.agents/git-release.md) 核对 `git status`/diff，只提交源代码、测试、文档、`.agents/` 与必要脚本） |
-| 最新验证 | 2026-12-30：`yarn test` **26 文件 / 171 用例全部通过**（本地含 `data/`；干净克隆/CI 预计 169 passed + 2 skipped）；`yarn typecheck`、`yarn build` 通过；冻结接口 `ok:true`；真实双服务端到端联调通过（常规自动/手动上报、归档同步、Casdon 完整包下载、镜像预览/导入/备份/重复导入，均在临时目录）。之前的 2026-12-28 浏览器 E2E 结果 80/80 与 `remembered-login` 证据仍保留为历史基线；本次新增页面的浏览器冒烟与 axe 结果见各代理 QA 记录（`.qa/tmp/` 已忽略），未重跑旧全量 E2E |
-| 真实数据 | `data/` 已自动迁移 v3 且仍在被业务使用：00:50 快照 `audit_logs=33`、实时 logs=13；后续最新观测 `audit_logs=35`（曾测试生产计数/分发开关），旧 297/91/22/2 基线保留；`artifacts/live-data-state.json` 只是 00:50 旧快照；`data/backups/pre-migration-v2-20261223-163155.db` 保留；**E2E 用 `QA_LEGACY_DATA_DIR` 基线源，不用 live data** |
+| 版本 / 分支 | `2.4.0`（tag `v2.4.0`）/ `master`；提交、推送与标签状态以 `git` 为准（本文不写死；发版前按 [../.agents/git-release.md](../.agents/git-release.md) 核对 `git status`/diff，只提交源代码、测试、文档、`.agents/` 与必要脚本） |
+| 最新验证 | 2026-12-30：`yarn test` **30 文件 / 209 用例全部通过**（本地含 `data/`；干净克隆/CI 预计 207 passed + 2 skipped）；`yarn typecheck`、`yarn build` 通过；冻结接口 `ok:true`；文档链接检查通过；`git diff --check` 无内容错误。此前真实双服务端到端联调通过（常规自动/手动上报、归档同步、Casdon 完整包下载、镜像预览/导入/备份/重复导入，均在临时目录）；云端备注已通过本地假 Casdon 测试、mirror 用例、真实双端 HTTP 联调（启动自动拉取、手动同步、失败保留/恢复、删除回退、令牌不泄露）与 PID 页浏览器冒烟（浅/深色、390px 移动端）验证。之前的 2026-12-28 浏览器 E2E 结果 80/80 与 `remembered-login` 证据仍保留为历史基线；旧全量 E2E 本次未重跑 |
+| 真实数据 | `data/` 交付时为 v3 且仍在被业务使用：00:50 快照 `audit_logs=33`、实时 logs=13；后续最新观测 `audit_logs=35`（曾测试生产计数/分发开关），旧 297/91/22/2 基线保留；`artifacts/live-data-state.json` 只是 00:50 旧快照；`data/backups/pre-migration-v2-20261223-163155.db` 保留；本次实现未改动真实 `data/`（仍为 v3），首次以新版本启动会自动迁移到 v4 并生成 `pre-migration-v3-*` 备份；**E2E 用 `QA_LEGACY_DATA_DIR` 基线源，不用 live data** |
 | 构建 / 发行 | `dist/` 为 01:28 构建（E2E 第 4 轮使用）并在 01:36 打包时同源码重建（01:36:09/11）；**2026-12-24 01:36 已在 Windows 本机 `yarn package:standalone` 成功并冒烟**：`release/AuthCodePlatform/` 含 `AuthCodePlatform.exe`、`public/`、`deploy/`、`config.example.json`、包根 `DEPLOYMENT.md`（11,206 B）；单文件 exe `/healthz` 200、`/login` 200、管理员登录 200；Linux 与 **macOS x64** 由 tag workflow 构建（macOS 使用 `macos-15-intel`，因 GitHub arm64 runner 容量紧张排队 15 分钟会取消；Apple Silicon 用 Rosetta 2 运行；workflow 校验 `DEPLOYMENT.md` 存在且 ≥1,000 字节） |
 | 产物边界 | `artifacts/`、`.qa/`、`data/`、`dist/`、`build/`、`release/`、日志、本地 `config*.json` 不入 Git；`docs/`、`.agents/`、`tests/`（含 `tests/e2e/`）、`scripts/`、`README.md`、`AGENTS.md` 纳入版本管理 |
 
-**发版前清单**：① 同步更新 `package.json#version` 与 `server/version.ts` 的 `APP_VERSION` 并提交；② 重新构建 Web（`__APP_VERSION__` 才会变；当前 2.3.0 已重建）；③ `yarn typecheck`、`yarn test`（26 文件 / 171 用例）、`yarn build`、冻结脚本与相关 E2E/几何回归；④ 在目标 OS 运行 `yarn package:standalone` 并核对包根 `DEPLOYMENT.md`、冒烟；⑤ 打与版本一致的 tag（`2.3.0` ↔ `v2.3.0`）并推送触发三平台构建/Release（`.github/workflows/build-on-tag.yml`，内置 `Verify Deployment Guide In Package`）；⑥ 确认数据备份与回滚路径（[operations.md](operations.md)）。
+**发版前清单**：① 同步更新 `package.json#version` 与 `server/version.ts` 的 `APP_VERSION` 并提交；② 重新构建 Web（`__APP_VERSION__` 才会变；当前 2.4.0 已重建）；③ `yarn typecheck`、`yarn test`（30 文件 / 209 用例）、`yarn build`、冻结脚本与相关 E2E/几何回归；④ 在目标 OS 运行 `yarn package:standalone` 并核对包根 `DEPLOYMENT.md`、冒烟；⑤ 打与版本一致的 tag（`2.4.0` ↔ `v2.4.0`）并推送触发三平台构建/Release（`.github/workflows/build-on-tag.yml`，内置 `Verify Deployment Guide In Package`）；⑥ 确认数据备份与回滚路径（[operations.md](operations.md)）。
 
 ## 9. 故障排查（开发 / 测试）
 
@@ -214,6 +220,8 @@ node scripts/verify-form-alignment.mjs
 | 冻结脚本报 `ENOENT` 或 `ok:false` | 新克隆缺少应随仓库提交的 `tests/fixtures/frozen-endpoint-baseline.json`（确认是否被误删/未提交）；或真的改了冻结片段/依赖文件/删了冻结行——先看 `frozen-endpoint-verification.json` 中哪项失败 |
 | `yarn test` 的 `db-migration` 真实数据用例失败 | 确认是否有人为改动真实 `data/` 或删了 `audit-archives/`；该用例从副本推导实时计数但要求旧基线（≥297 授权码、≥91 已分配、≥31 审计、22 条旧 imported、2 legacy 批次）仍完整；不要为通过而跳过 |
 | `yarn test` 的 `records-api` 归档用例失败 | 需要 `data/audit-archives/audit-2026-08.db` 存在（复制到临时目录）；归档文件/旧列结构被改动会导致失败 |
+| `yarn test` 的 `device-remarks-*` 失败 | 检查 `server/config.ts` 的 `parseDeviceRemarksPull` 报错文案、`DeviceRemarksPullService` 状态/错误脱敏、`effective_pid_remarks` 读取处与 `PidManagementView.vue` 静态约束；`device-remarks-ui` 还会断言 `pages-workbench.css` 不含原始色值、视图无直连 `/api/` 与 `ElMessage` |
+| 云端备注拉取联调失败 | 先确认两边令牌相同、Mac 配置 URL 以 `/api/device/auth_code/device_remarks/v1` 结尾且无反代路径/查询参数问题；再用 `/api/admin/device-remarks/status` 看脱敏 `lastError`；不要用真实令牌写测试或日志 |
 | 端口被占（E2E 18081 / 对齐 18112 / 开发 8080） | 释放占用进程（`Get-NetTCPConnection -State Listen` / `netstat -ano`）或换端口并同步 `--port`/`BASE_URL`；开发端口冲突会自动上探，看日志 |
 | `git diff --check` 报 CRLF | Windows 换行警告；无实际内容错误可接受，保持仓库现有换行约定 |
 | `yarn dev` / `yarn build:web` 报 `[vite:esbuild-transpile] remove ...Temp\esbuild-...: Access is denied` | esbuild 会把超过 1MB 的 transform 输入写到系统临时目录；`vite.config.ts` 已把 Vite/esbuild 临时目录固定到项目内 `.tmp/vite`（`.gitignore` 已忽略）。确认 `.tmp/vite` 可写后重跑；不需要改系统 `TEMP` |

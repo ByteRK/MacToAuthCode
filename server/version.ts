@@ -5,4 +5,4 @@
  * executables (the standalone package does not ship package.json). `tests/data-link-config.test.ts`
  * asserts it stays in sync with package.json.
  */
-export const APP_VERSION = '2.3.0'
+export const APP_VERSION = '2.4.0'

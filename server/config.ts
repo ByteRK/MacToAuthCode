@@ -9,8 +9,15 @@ import {
   type AuthDataUploadSettings,
   type DeploymentMode,
 } from '../shared/data-link.js'
+import {
+  DEFAULT_DEVICE_REMARKS_PULL_INTERVAL_MINUTES,
+  DEVICE_REMARKS_PULL_PATH_SUFFIX,
+  MAX_DEVICE_REMARKS_PULL_INTERVAL_MINUTES,
+  MIN_DEVICE_REMARKS_PULL_INTERVAL_MINUTES,
+  type DeviceRemarksPullSettings,
+} from '../shared/device-remarks.js'
 
-export type { AuthDataUploadSettings, DeploymentMode }
+export type { AuthDataUploadSettings, DeploymentMode, DeviceRemarksPullSettings }
 
 export interface AppConfig {
   appName: string; host: string; port: number; adminUser: string; adminPassword: string; operationPassword:string
@@ -23,11 +30,14 @@ export interface AppConfig {
   deploymentMode?: DeploymentMode
   /** Auth data upload target. A missing/empty url disables uploading completely; the token is never logged or persisted. */
   authDataUpload?: AuthDataUploadSettings
+  /** Cloud product-remark pull target. A missing/empty url disables pulling completely; the token is never logged or persisted. */
+  deviceRemarksPull?: DeviceRemarksPullSettings
 }
 
 interface FileConfig {
   appName?:string;host?:string;port?:number|string;adminUser?:string;adminPassword?:string;operationPassword?:string;dataDir?:string;publicDir?:string;debug?:boolean|string;importEnvironmentEnabled?:boolean|string;timezone?:string
   deploymentMode?:unknown; authDataUpload?:unknown
+  deviceRemarksPull?:unknown
 }
 
 export interface ConfigLoadOptions {
@@ -93,6 +103,44 @@ export function parseAuthDataUpload(input:unknown):AuthDataUploadSettings {
   return {url:url.replace(/\/+$/,''),token,intervalMinutes}
 }
 
+/**
+ * Normalises `deviceRemarksPull` from config.json (and from already-normalised settings on AppConfig):
+ * - url missing/null/blank disables pulling entirely (a token is dropped, interval still validated/defaulted)
+ * - otherwise the url must be an absolute http/https URL without credentials/query/hash/whitespace whose
+ *   path (after stripping trailing slashes) ends with `/api/device/auth_code/device_remarks/v1`
+ * - the token must be non-empty after trimming
+ * - intervalMinutes must be an integer in 1..1440 and defaults to 30
+ */
+export function parseDeviceRemarksPull(input:unknown):DeviceRemarksPullSettings {
+  if(input===undefined)return {url:null,token:null,intervalMinutes:DEFAULT_DEVICE_REMARKS_PULL_INTERVAL_MINUTES}
+  if(input===null||typeof input!=='object'||Array.isArray(input))throw new Error('配置项 deviceRemarksPull 必须是对象')
+  const raw=input as Record<string,unknown>
+  if(raw.url!==undefined&&raw.url!==null&&typeof raw.url!=='string')throw new Error('配置项 deviceRemarksPull.url 必须是字符串')
+  if(raw.token!==undefined&&raw.token!==null&&typeof raw.token!=='string')throw new Error('配置项 deviceRemarksPull.token 必须是字符串')
+  const intervalInput=raw.intervalMinutes
+  let intervalMinutes=DEFAULT_DEVICE_REMARKS_PULL_INTERVAL_MINUTES
+  if(intervalInput!==undefined){
+    if(typeof intervalInput!=='number'||!Number.isInteger(intervalInput)||intervalInput<MIN_DEVICE_REMARKS_PULL_INTERVAL_MINUTES||intervalInput>MAX_DEVICE_REMARKS_PULL_INTERVAL_MINUTES)throw new Error(`配置项 deviceRemarksPull.intervalMinutes 必须是 ${MIN_DEVICE_REMARKS_PULL_INTERVAL_MINUTES}-${MAX_DEVICE_REMARKS_PULL_INTERVAL_MINUTES} 的整数`)
+    intervalMinutes=intervalInput
+  }
+  const url=(raw.url??'').trim()
+  if(!url)return {url:null,token:null,intervalMinutes}
+  if(/\s/.test(url)||url.includes('?')||url.includes('#'))throw new Error('配置项 deviceRemarksPull.url 不能包含空白、query 或 hash')
+  let parsed:URL
+  try{parsed=new URL(url)}catch{throw new Error('配置项 deviceRemarksPull.url 必须是有效的绝对 http/https 地址')}
+  if(parsed.protocol!=='http:'&&parsed.protocol!=='https:')throw new Error('配置项 deviceRemarksPull.url 必须是有效的绝对 http/https 地址')
+  if(!parsed.hostname)throw new Error('配置项 deviceRemarksPull.url 必须是有效的绝对 http/https 地址')
+  if(parsed.search||parsed.hash)throw new Error('配置项 deviceRemarksPull.url 不能包含空白、query 或 hash')
+  if(parsed.username||parsed.password||/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i.test(url))throw new Error('配置项 deviceRemarksPull.url 不能包含用户名或密码')
+  const normalized=url.replace(/\/+$/,'')
+  let pathname:string
+  try{pathname=new URL(normalized).pathname}catch{throw new Error('配置项 deviceRemarksPull.url 必须是有效的绝对 http/https 地址')}
+  if(!pathname.endsWith(DEVICE_REMARKS_PULL_PATH_SUFFIX))throw new Error(`配置项 deviceRemarksPull.url 路径必须以 ${DEVICE_REMARKS_PULL_PATH_SUFFIX} 结尾`)
+  const token=(raw.token??'').trim()
+  if(!token)throw new Error('配置项 deviceRemarksPull.url 已配置时 deviceRemarksPull.token 不能为空')
+  return {url:normalized,token,intervalMinutes}
+}
+
 /** Resolve the deployment mode from an AppConfig-shaped value (used by buildApp and tooling). */
 export function resolveDeploymentMode(config:Pick<AppConfig,'deploymentMode'>):DeploymentMode {
   return normalizeDeploymentMode(config.deploymentMode)
@@ -124,6 +172,7 @@ export function loadConfig(options:ConfigLoadOptions={}):AppConfig {
     timeZone:resolveTimeZone(argument('timezone',argv)??env.AUTH_PLATFORM_TIMEZONE??file.timezone),
     deploymentMode:normalizeDeploymentMode(file.deploymentMode),
     authDataUpload:parseAuthDataUpload(file.authDataUpload),
+    deviceRemarksPull:parseDeviceRemarksPull(file.deviceRemarksPull),
   }
   if(!Number.isInteger(config.port)||config.port<1||config.port>65535)throw new Error('端口必须在 1-65535 之间')
   if(!config.appName.trim())throw new Error('系统名称不能为空')

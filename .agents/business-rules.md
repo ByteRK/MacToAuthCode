@@ -38,7 +38,7 @@
 
 ### 2.1 管理端接口（v2.1.0 清理后，当前唯一一套）
 
-- **仍保留的当前路径**：auth（`login/logout/session`）、`time`、`overview`；`codes*`、`pids*`（仅备注导入留 `/api/admin/pids/remarks/import`）、`production-counters*`、`adb/*`、`telnet/*`；`record-schema`、`records/allocations`、`records/allocations/facets`、`records/logs`、`records/log-archives`、`records/logs/archive-import-rows`、`import-batches*`、`imports/preview`、`imports`、`imports/template`、`exports/allocations`、`exports/assigned`、`exports/pid-remarks`、`exports/logs`。完整字段见 [docs/api.md](../docs/api.md)。
+- **仍保留的当前路径**：auth（`login/logout/session`）、`time`、`overview`；`codes*`、`pids*`（仅备注导入留 `/api/admin/pids/remarks/import`）、`production-counters*`、`adb/*`、`telnet/*`；`record-schema`、`records/allocations`、`records/allocations/facets`、`records/logs`、`records/log-archives`、`records/logs/archive-import-rows`、`import-batches*`、`imports/preview`、`imports`、`imports/template`、`exports/allocations`、`exports/assigned`、`exports/pid-remarks`、`exports/logs`、`device-remarks/status`、`device-remarks/sync`。完整字段见 [docs/api.md](../docs/api.md)。
 - **已移除（无路由、不返回旧 payload）**：`GET /api/admin/allocations`、`GET /api/admin/logs`、`GET /api/admin/log-archives`、`GET /api/admin/pids/remarks/export`、`POST /api/admin/import/preview`、`POST /api/admin/import`、`GET /api/admin/export/template`、`GET /api/admin/export/assigned`、`GET /api/admin/export/logs`。**已登录访问 → 404 `{success:false,message:'接口不存在'}`；未登录访问 → 仍先被 `/api/admin/*` 全局 preHandler 拦截返回 401**（不是 404）。替代：`records/allocations`、`records/logs`（聚合）、`records/log-archives`、`exports/pid-remarks`、`imports/preview`、`imports`、`imports/template`、`exports/assigned`、`exports/logs`。
 - **别名/字段约定（不是兼容）**：分页只读 `pageSize`（`page_size` 忽略 → 回默认 20）；日志/日志导出只读 `actions`（单数 `action` 忽略 → 视为未过滤）；导入只读 camelCase `sourceBatch/defaultPid/environment/runKey/batchKey/fileName`，snake_case 静默忽略（不报 400），`fileName` 缺省/空白回退上传文件名。旧管理端没有原始日志读接口。
 
@@ -49,7 +49,7 @@
 - 编辑时服务端预检 PID + DID 唯一关系；编辑弹窗高亮相对原记录变化的字段，可重置；只有相对原记录有变化才允许提交编辑。
 - 删除不可逆；已分配记录**可以直接删除**，其分配关系一并删除（仅“编辑”要求先解绑）；删除弹窗打开时必须**锁定待删除 ID 快照**，不能依赖后面会变化的表格选中状态；当前页删空时回退到有效页。
 - PID 清单只展示存在授权码数据的 PID，按 PID 不区分大小写升序；库存 `>10` 绿、`1–10` 黄、`0` 红。
-- 产品备注存独立表 `pid_metadata`，与授权码数据隔离；支持行内编辑、`[{"pid":"...","remark":"..."}]` JSON 增量导入（`POST /api/admin/pids/remarks/import`）、全量备注导出（`GET /api/admin/exports/pid-remarks`）；提前导入的备注在对应 PID 有授权码后显示。
+- 产品备注：本地备注存独立表 `pid_metadata`，与授权码数据隔离；支持行内编辑、`[{"pid":"...","remark":"..."}]` JSON 增量导入（`POST /api/admin/pids/remarks/import`）、全量备注导出（`GET /api/admin/exports/pid-remarks`）；提前导入的备注在对应 PID 有授权码后显示。配置 `deviceRemarksPull` 后从 Casdon 拉取云端产品备注并**云端优先**（云端 > 本地 > 空，统一读取视图 `effective_pid_remarks`）：有云端备注的 PID 在 PID 清单/授权码/记录/计数/导出中显示云端值，PID 清单带“云端”徽标且不可本地编辑（需在 Casdon 设备备注页修改）；本地编辑与导入只写 `pid_metadata` 作为兜底，不覆盖云端值；云端备注删除或拉取为空时自动回退本地；`updateRemark` 返回 `{pid,remark,remarkSource,localRemark}`，`importRemarks` 有云端覆盖时追加 `cloudOverridden`，导出为生效值（含仅云端 PID）。拉取失败保留上一次成功结果；状态/手动拉取见 `/api/admin/device-remarks/{status,sync}`，normal/mirror 都可用，令牌不落库/不返回。
 - PID 可启动/停止新授权码分发（持久化在 `pid_distribution_controls`）；停止后同 PID+MAC 已有记录仍返回原记录，新分配拒绝。
 - 可按 MAC 调设备领取接口申请授权码；“查看数据”跳 `/inventory?pid=...` 并自动筛选。
 

@@ -51,14 +51,14 @@ export class AuthCodeRepository {
     if (query.search) { const key=`%${escapeLike(query.search)}%`; clauses.push("(pid LIKE ? ESCAPE '\\' OR did LIKE ? ESCAPE '\\' OR assigned_mac LIKE ? ESCAPE '\\' OR payload_json LIKE ? ESCAPE '\\')"); params.push(key,key,key,key) }
     const where=clauses.length?`WHERE ${clauses.join(' AND ')}`:''; const offset=(query.page-1)*query.pageSize
     const total=Number((this.database.raw.prepare(`SELECT COUNT(*) total FROM auth_codes ${where}`).get(...params) as {total:number}).total)
-    const rows=this.database.raw.prepare(`SELECT *,COALESCE((SELECT remark FROM pid_metadata WHERE pid=auth_codes.pid),'') pid_remark FROM auth_codes ${where} ORDER BY id DESC LIMIT ? OFFSET ?`).all(...params,query.pageSize,offset) as DbRow[]
+    const rows=this.database.raw.prepare(`SELECT *,COALESCE((SELECT remark FROM effective_pid_remarks WHERE pid=auth_codes.pid),'') pid_remark FROM auth_codes ${where} ORDER BY id DESC LIMIT ? OFFSET ?`).all(...params,query.pageSize,offset) as DbRow[]
     return { items: rows.map(decode), total, page:query.page, pageSize:query.pageSize }
   }
   listAllocations(query:{page:number;pageSize:number;search?:string}):PageResult<AuthCodeRecord>{
     const params:string[]=[];let filter=''
     if(query.search?.trim()){const key=`%${escapeLike(query.search.trim())}%`;filter="AND (pid LIKE ? ESCAPE '\\' OR did LIKE ? ESCAPE '\\' OR assigned_mac LIKE ? ESCAPE '\\' OR payload_json LIKE ? ESCAPE '\\')";params.push(key,key,key,key)}
     const total=Number((this.database.raw.prepare(`SELECT COUNT(*) total FROM auth_codes WHERE status='assigned' ${filter}`).get(...params) as {total:number}).total)
-    const rows=this.database.raw.prepare(`SELECT *,COALESCE((SELECT remark FROM pid_metadata WHERE pid=auth_codes.pid),'') pid_remark
+    const rows=this.database.raw.prepare(`SELECT *,COALESCE((SELECT remark FROM effective_pid_remarks WHERE pid=auth_codes.pid),'') pid_remark
       FROM auth_codes WHERE status='assigned' ${filter} ORDER BY assigned_at DESC,id DESC LIMIT ? OFFSET ?`).all(...params,query.pageSize,(query.page-1)*query.pageSize) as DbRow[]
     return {items:rows.map(decode),total,page:query.page,pageSize:query.pageSize}
   }
@@ -69,7 +69,7 @@ export class AuthCodeRepository {
   listAllocationPage(query: AllocationQuery & { page: number; pageSize: number }): PageResult<AuthCodeRecord> {
     const { where, params, order } = this.allocationFilter(query)
     const total = Number((this.database.raw.prepare(`SELECT COUNT(*) total FROM auth_codes WHERE ${where}`).get(...params) as { total: number }).total)
-    const rows = this.database.raw.prepare(`SELECT *,COALESCE((SELECT remark FROM pid_metadata WHERE pid=auth_codes.pid),'') pid_remark
+    const rows = this.database.raw.prepare(`SELECT *,COALESCE((SELECT remark FROM effective_pid_remarks WHERE pid=auth_codes.pid),'') pid_remark
       FROM auth_codes WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...params, query.pageSize, (query.page - 1) * query.pageSize) as DbRow[]
     return { items: rows.map(decode), total, page: query.page, pageSize: query.pageSize }
   }
@@ -77,7 +77,7 @@ export class AuthCodeRepository {
   /** Config-driven export: every matching assigned record (no pagination), same filters/sort as the page. */
   listAllocationsForExport(query: AllocationQuery): AuthCodeRecord[] {
     const { where, params, order } = this.allocationFilter(query)
-    const rows = this.database.raw.prepare(`SELECT *,COALESCE((SELECT remark FROM pid_metadata WHERE pid=auth_codes.pid),'') pid_remark
+    const rows = this.database.raw.prepare(`SELECT *,COALESCE((SELECT remark FROM effective_pid_remarks WHERE pid=auth_codes.pid),'') pid_remark
       FROM auth_codes WHERE ${where} ORDER BY ${order}`).all(...params) as DbRow[]
     return rows.map(decode)
   }
@@ -102,7 +102,7 @@ export class AuthCodeRepository {
 
   /** Filter facets for the allocations page: all PIDs (same source as `options`) + assigned-only batch counts. */
   allocationFacets(): AllocationFacets {
-    const pids = this.database.raw.prepare(`SELECT c.pid,COALESCE(m.remark,'') remark FROM auth_codes c LEFT JOIN pid_metadata m ON m.pid=c.pid
+    const pids = this.database.raw.prepare(`SELECT c.pid,COALESCE(m.remark,'') remark FROM auth_codes c LEFT JOIN effective_pid_remarks m ON m.pid=c.pid
       GROUP BY c.pid,m.remark ORDER BY c.pid COLLATE NOCASE ASC,c.pid ASC`).all() as { pid: string; remark: string }[]
     const batches = this.database.raw.prepare(`SELECT source_batch sourceBatch,COUNT(*) count FROM auth_codes
       WHERE status='assigned' AND source_batch IS NOT NULL AND TRIM(source_batch)<>'' GROUP BY source_batch ORDER BY source_batch COLLATE NOCASE ASC,source_batch ASC`).all() as { sourceBatch: string; count: number }[]

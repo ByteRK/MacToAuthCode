@@ -22,6 +22,12 @@
 - 导入环境选择时文档：[../api.md](../api.md) §5、[../data-and-records.md](../data-and-records.md) §5.1–5.3、[../development.md](../development.md) 测试地图。`yarn test` = **19 文件 / 97 用例**（本地含 `data/`）；现有导入 E2E `--only=import` 13/13 通过，完整全量 E2E 仍为上方 2026-12-24 第 4 轮 79/79 的历史记录（本次功能变更未重跑全量；测试与全量结果随后由下方登录记忆补记更新）。
 - **登录页“记住账号和密码”**（2026-12-28）：按用户明确需求新增复选框；仅勾选且登录成功后将管理员账号与密码保存在当前浏览器 `localStorage`，退出/新浏览器会话自动填入；登录失败不写入，取消勾选立即清除；密码仍为隐藏输入。当前 `.agents/frontend.md`、[../architecture.md](../architecture.md) 与 [../development.md](../development.md) 已同步；验证为 Vitest **20 文件 / 100 用例**、完整 E2E **80/80 PASS**（`AUTH-09`、`A11Y-02`；0 defects、1 条非阻断 A11Y-09 warning；axe 5 页 0 violations；runId `full-20261228-153420`，报告 `artifacts/e2e-report.json`）。
 
+## 后续变更（2026-12-30，v2.3.0 数据联动 / v2.4.0 云端产品备注）
+
+- **v2.3.0 数据联动**：新增数据上报（常规模式定时/手动向 Casdon 上报归档与主库快照）、本地镜像模式（`deploymentMode: "mirror"` 禁用分发与上报，通过“数据快照”导入完整包并自动备份/回滚）；接口与数据语义见 [../api.md](../api.md)、[../data-and-records.md](../data-and-records.md)、[../operations.md](../operations.md)。
+- **v2.4.0 云端产品备注**：新增 `deviceRemarksPull` 拉取、schema v4（`cloud_pid_remarks`/`cloud_pid_remarks_meta`/`effective_pid_remarks`，云端 > 本地 > 空）与 PID 清单云端状态条、只读云端行/徽标、“立即拉取”；接口见 [../api.md](../api.md) §6.8，运维见 [../operations.md](../operations.md)。
+- 当前 Vitest **30 文件 / 209 用例**（干净克隆 207 passed + 2 skipped）；`yarn typecheck`、`yarn build`、冻结接口 `ok:true`、文档链接检查通过。旧全量浏览器 E2E 本次未重跑；新增云端备注已通过真实双端 HTTP 联调与 PID 页浏览器冒烟（浅/深色、390px 移动端）。
+
 ## 档案内容
 
 | 文件 | 内容 | 适合什么时候读 |

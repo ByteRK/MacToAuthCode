@@ -1,8 +1,8 @@
 # 运维与部署
 
-> **文档定位**：当前版本（`2.3.0`）的配置、启动/停止、数据目录、迁移与恢复、日志、独立打包与发布（含发行包随附的最终用户部署指引）、故障排查；面向“把服务稳定跑起来并安全升级”。
+> **文档定位**：当前版本（`2.4.0`）的配置、启动/停止、数据目录、迁移与恢复、日志、独立打包与发布（含发行包随附的最终用户部署指引）、故障排查；面向“把服务稳定跑起来并安全升级”。
 > **适用读者**：部署/运维管理员、发版负责人、需要排查运行问题的维护者与 AI 代理。
-> **最后更新**：2026-12-30（v2.3.0，新增数据上报与镜像模式）。命令与行为以 `package.json`、`server/config.ts`、`server/db/cli.ts`、`tools/build-standalone.mjs` 与 `.github/workflows/build-on-tag.yml` 为准；最终用户部署见 [deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)，历史验收证据见 [page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md)。
+> **最后更新**：2026-12-30（v2.4.0，新增云端产品备注拉取与 schema v4；数据上报、镜像模式与数据快照是 v2.3.0）。命令与行为以 `package.json`、`server/config.ts`、`server/db/cli.ts`、`tools/build-standalone.mjs` 与 `.github/workflows/build-on-tag.yml` 为准；最终用户部署见 [deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)，历史验收证据见 [page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md)。
 
 ## 1. 部署形态与前置条件
 
@@ -11,9 +11,9 @@
 | Node.js | `>= 22.5.0`（`package.json#engines`；验收环境 22.20.0）。使用内置 `node:sqlite`，启动/运行时出现 SQLite experimental warning 属正常 |
 | 包管理 | Yarn 1.22.22（`packageManager: yarn@1.22.22`）；不要用 npm/pnpm，不要提交 `package-lock.json` |
 | 操作系统 | Windows、Linux、macOS；独立发行包必须在**目标操作系统**上分别构建（CI 三平台矩阵） |
-| 网络 | 本地仅 HTTP，面向可信局域网；设备与管理后台共用监听端口；常规模式向 Casdon 上报数据时应经 HTTPS 反向代理或受控私网；管理后台本身**没有 HTTPS** |
+| 网络 | 本地仅 HTTP，面向可信局域网；设备与管理后台共用监听端口；常规模式向 Casdon 上报数据、拉取云端产品备注时应经 HTTPS 反向代理或受控私网；管理后台本身**没有 HTTPS** |
 | 实例 | 单进程、单实例；不要多个进程共享同一 `dataDir`；恢复备份前必须停止服务；镜像模式应使用独立 `dataDir`（推荐仅回环监听） |
-| 磁盘 | `dataDir` 可写；需为数据库、WAL、`backups/`、`audit-archives/`、`mirror-state.json`、`mirror-staging/` 与备份留空间；审计归档按月增长 |
+| 磁盘 | `dataDir` 可写；需为数据库（含云端备注与同步状态）、WAL、`backups/`、`audit-archives/`、`mirror-state.json`、`mirror-staging/` 与备份留空间；审计归档按月增长 |
 | 宿主机工具 | ADB 写入需 `adb` 在服务进程 `PATH` 中；Telnet 仅需网络可达；两者不需要在浏览器安装插件 |
 | 时区 | 存储始终 UTC；显示时区默认取系统时区，可用 `--timezone`/`AUTH_PLATFORM_TIMEZONE`/配置 `timezone` 指定 IANA 名称 |
 | 验证环境 | Windows 10.0.26300 + Node 22.20.0 + Yarn 1.22.22 + Chrome 159；Linux/macOS 有 CI 三平台构建配置，但本轮未实机验收（详见 `page-redesign/04` §2/§7） |
@@ -71,6 +71,9 @@ yarn package:standalone         # 输出 release/AuthCodePlatform/（脚本内�
 | `authDataUpload.url` | — | — | 仅配置文件；可留空以彻底禁用上报。非空时必须为绝对 http/https 前缀（到 `/api/device/auth_code/auth_data/v1`，无空白/query/hash，尾部 `/` 会去掉） |
 | `authDataUpload.token` | — | — | 仅配置文件；`url` 为空时忽略（可为空）；`url` 非空时必填。来自 Casdon“数据管理 → 数据源”一次性显示的令牌；不得写入日志/状态/文档 |
 | `authDataUpload.intervalMinutes` | — | — | 仅配置文件；1–1440 整数，默认 300（5 小时）。启动后先执行一次再按周期；手动“立即上报”随时可用 |
+| `deviceRemarksPull.url` | — | — | 仅配置文件；可留空以彻底禁用云端备注拉取（token 丢弃，`intervalMinutes` 仍校验）。非空时必须为绝对 http/https 地址，无空白/query/hash/用户名密码；去掉尾部 `/` 后路径必须以 `/api/device/auth_code/device_remarks/v1` 结尾（允许反向代理子路径前缀） |
+| `deviceRemarksPull.token` | — | — | 仅配置文件；`url` 为空时忽略；`url` 非空时去首尾空白后必须非空。必须与 Casdon 配置 `modules["device-remarks"].pullToken` 相同；不得写入数据库/日志/状态接口/工单 |
+| `deviceRemarksPull.intervalMinutes` | — | — | 仅配置文件；1–1440 整数，默认 30；启动后约 100ms 先拉取一次，之后按周期；normal 与 mirror 模式都启用；手动“立即拉取”随时可用 |
 
 > **默认凭据只用于本地开发**：`adminUser` 默认 `admin`；登录密码与授权码操作密码在 `server/config.ts` 中都有内置默认值（见该文件 `loadConfig` 的 `adminPassword`/`operationPassword` 行）。生产部署必须通过环境变量、受限权限的配置文件或服务环境文件分别覆盖两者，且两者不相同；不要把默认值写进 README、日志或工单。登录密码只保护管理后台，操作密码用于编辑/解绑/删除授权码，二者均由服务端校验。
 >
@@ -127,6 +130,27 @@ netsh interface ipv4 show excludedportrange protocol=tcp
 - 导入只接受 Casdon 下载的完整 `.tar.gz` 包；先校验、暂存、预览，确认后在单事务内替换数据并替换当前归档目录，同时写入 `<dataDir>/backups/pre-mirror-import-<stamp>.db` 与 `<stamp>-archives/` 安全备份。导入无需重启，旧会话保持有效。
 - **不要把 `deploymentMode` 改回 `normal` 并复用同一数据目录对外服务**；镜像库来自供应商快照，如需恢复正常分发请使用新的部署与数据目录。
 
+### 2.6 云端产品备注拉取配置（normal / mirror 都可用）
+
+在 Casdon 服务台“设备备注”页维护全局 PID 产品备注，并在 Casdon 配置文件 `modules["device-remarks"].pullToken` 设置拉取令牌后，在 Mac 侧 `config.json` 增加：
+
+```json
+{
+  "deviceRemarksPull": {
+    "url": "https://casdon.example.com/api/device/auth_code/device_remarks/v1",
+    "token": "<与 Casdon modules[\"device-remarks\"].pullToken 相同>",
+    "intervalMinutes": 30
+  }
+}
+```
+
+- **仅 JSON 配置文件**，无 CLI/环境变量覆盖。`url` 缺失/null/空白时彻底禁用拉取（不建定时器、不发请求，token 丢弃）；`url` 非空而 token 为空、地址不合规或周期非法时启动失败，并给出指明 `deviceRemarksPull.url`/`.token`/`.intervalMinutes` 的错误。`config.example.json` 默认留空禁用。
+- 配置后启动约 100ms 先拉取一次，之后每 `intervalMinutes` 分钟自动全量拉取（`GET <url>/remarks`，Bearer 令牌，默认 30s 超时，响应上限 2 MiB / 5000 条）；定时失败只写状态与日志（`[云端备注] 定时拉取失败：…`），不阻塞业务。**normal 与 mirror 模式都启用**，不依赖上报配置或 `deploymentMode`。
+- PID 清单页仅在 `configured:true` 时显示云端状态条（`云端备注 N 条`、已同步时间、失败原因、“立即拉取”）；接口 `GET /api/admin/device-remarks/status` 与 `POST /api/admin/device-remarks/sync` 见 [api.md §6.8](api.md#68-云端产品备注拉取schema-v4)。
+- **令牌安全**：只存在于配置对象中，不进入数据库、状态接口、日志或错误消息；`last_error` 与日志中的错误均去掉令牌与 `Bearer` 片段并截断。拉取路径只读，不提供任何写入 Casdon 的能力；URL 建议 HTTPS 反向代理或受控私网，反代需放行 `GET /api/device/auth_code/device_remarks/v1/remarks`。
+- 云端拉取的备注保存在主库 v4 表 `cloud_pid_remarks`，同步状态在 `cloud_pid_remarks_meta`；不新增状态文件。首次以本版本启动旧 v3 库时自动迁移到 v4（迁移前备份 `backups/pre-migration-v3-*.db`），既可用于新部署，也支持升级既有常规/镜像实例。
+- **镜像模式**：导入完整快照会整体替换 `cloud_pid_remarks` 与 `cloud_pid_remarks_meta`（状态与数据一致），状态接口随后立即反映导入快照的云端备注；若镜像实例也配置了 `deviceRemarksPull`，下一次定时/手动拉取会以 Casdon 当前数据替换导入的云端备注。不需要云端备注时把 `url` 留空即可。
+
 ## 3. 启动、停止与健康检查
 
 - 启动顺序：加载配置 → 打开数据库并自动迁移（失败即退出）→ 注册服务/路由/归档定时器 → 端口回退监听 → 打印访问 URL。启动失败时 `main.ts` 打印错误并 `process.exit(1)`。
@@ -159,7 +183,7 @@ netsh interface ipv4 show excludedportrange protocol=tcp
 - 每次 `new Database(...)`（服务启动、`yarn db:migrate`）自动检查并执行待迁移；已是最新则不改动、不新建备份。
 - 存在旧库且有 pending 时：先 `VACUUM INTO <dataDir>/backups/pre-migration-v{from}-{UTC yyyyMMdd-HHmmss}.db`，校验文件非空、`PRAGMA quick_check = ok`、至少一张表；备份失败即中止迁移（pending 迁移的 DDL/DML 均未执行，仅写 failed 台账与 `migration.log`）。
 - 每个 pending 迁移在单独 `BEGIN IMMEDIATE` 事务中执行；成功后写 `schema_migrations` 的 `applied`、checksum、耗时，并更新 `schema_meta.schema_version`；失败回滚，写 `failed` 行（含错误与备份路径）、追加 `migration.log`，抛 `MigrationError` 中止启动，旧结构与数据保持不变。
-- 校验：已应用迁移的 checksum 与当前程序不一致、台账含未知版本、`schema_meta` 版本超前、台账版本高于实际结构 → 拒绝启动。**已发布的 v1–v3 迁移不可修改**；后续结构变化只能新增版本号并重新构建。
+- 校验：已应用迁移的 checksum 与当前程序不一致、台账含未知版本、`schema_meta` 版本超前、台账版本高于实际结构 → 拒绝启动。**已发布的 v1–v4 迁移不可修改**；后续结构变化只能新增版本号并重新构建。当前 `LATEST_SCHEMA_VERSION = 4`：交付时的 v3 库首次启动会自动升级到 v4（先 `VACUUM INTO` 备份为 `backups/pre-migration-v3-<UTC>.db`，仅新增云端备注表/视图/meta 行，不改写旧表）。
 
 ```bash
 yarn db:status                      # 只读：有效版本、台账、pending、备份、日志路径、checksum
@@ -176,7 +200,7 @@ yarn db:restore <backup.db> --force # 恢复备份（先停服；见 4.3）
 
 `yarn db:restore <backup.db> [--force]`（或 `... restore <backup> --db <file> --force`）按 `server/db/restore.ts` 执行：
 
-1. **先校验备份**：存在、非空、可只读打开、`quick_check = ok`、含 `auth_codes` 表、`schema_meta` 版本不高于当前程序支持（v3）；不合格不触碰目标库。
+1. **先校验备份**：存在、非空、可只读打开、`quick_check = ok`、含 `auth_codes` 表、`schema_meta` 版本不高于当前程序支持（v4）；不合格不触碰目标库。
 2. **WAL 保护**：目标存在且 `-wal` 非空且未加 `--force` → 拒绝并提示先停服。即使 WAL 为空，也**必须先停服**（`--force` 只是确认已知情，不能保证运行中的服务不写入）。
 3. **安全快照**：目标存在时用 `VACUUM INTO` 生成 `backups/pre-restore-{UTC}.db` 并校验；失败即中止，不覆盖目标。
 4. **原子替换**：复制备份到临时文件，移除目标 `-wal`/`-shm` 后 `rename` 覆盖（Windows 下必要时先删目标再改名）；随后重新校验恢复结果。
@@ -195,7 +219,7 @@ yarn db:status --data-dir <dataDir>
 # 启动服务后检查 /healthz、登录、数据计数；必要时 tail migration.log
 ```
 
-- 恢复旧版本备份（如 v2）是受支持的降级路径：恢复后的库没有新表；**下次启动会自动重新迁移并再次备份**，回填旧 `imported` 日志。
+- 恢复旧版本备份（如 v2/v3）是受支持的降级路径：恢复后的库没有新表；**下次启动会自动重新迁移并再次备份**（v2→v4 回填旧 `imported` 日志；v3→v4 创建云端备注表并以空表开始），不要手工补表。
 - 恢复后应重启服务；重启后旧登录会话失效（进程级会话密钥），需要重新登录。
 - 不要手工编辑 `schema_migrations`/`schema_meta`/checksum；校验失败时优先使用匹配版本的程序或从备份恢复。
 
@@ -206,6 +230,7 @@ yarn db:status --data-dir <dataDir>
 - `data/` 是**生产运行数据**且仍在被业务持续使用：`audit_logs` 等计数会继续变化（00:50 快照为 33；后续最新观测为 35，曾测试生产计数/分发开关），**不要写死 33/logs 13，也不要删除、重置、覆盖或用于测试**。查看现状请用只读 `yarn db:status`/只读查询（勿在服务运行时直接复制单文件）。
 - 完整 E2E 不再直接复制 live `data/`：使用 `QA_LEGACY_DATA_DIR` 指向由 `data/backups/pre-migration-v2-20261223-163155.db` + `data/audit-archives/` 重建的只读基线源（旧基线 297/31/91/22/2、logs 11、归档 2310），见 [development.md §5.5](development.md#55-当前-e2e-基线与-qa_legacy_data_dir必读)。
 - 旧归档 `data/audit-archives/audit-2026-08.db` 未被修改：4,309 行在查询层聚合为 2,310 行（2,001 条旧 `imported` → CIOT 2,000 + Excel 1 两条摘要），只读。
+- **本版本首次启动会迁移到 v4**：交付时真实主库仍是 v3（`schema_meta=3`）；启动后自动升级并生成 `data/backups/pre-migration-v3-<UTC>.db`，新增 `cloud_pid_remarks`/`cloud_pid_remarks_meta`/`effective_pid_remarks`（云端表为空、meta 为默认行），既有 5 张业务表与导入台账数据不变。云端备注配置默认禁用，未配置时不会有拉取请求。
 
 ## 5. 日志与可观测性
 
@@ -216,6 +241,7 @@ yarn db:status --data-dir <dataDir>
 | Fastify 调试日志 | 仅 `debug: true` 时开启；生产保持关闭 |
 | `migration.log` | 迁移/恢复的 INFO/ERROR 追加记录（UTC ISO 时间），位于 `dataDir` |
 | 业务审计 | `audit_logs`（主库保留最近 90 天）→ `audit-archives/audit-YYYY-MM.db`（只读）；后台“操作记录”页（`/api/admin/records/logs`）与归档列表（`/api/admin/records/log-archives`）可查；v2.1.0 已移除原始日志读接口 |
+| 云端备注拉取 | 定时拉取失败打印 `[云端备注] 定时拉取失败：<脱敏错误>`（不含令牌）；成功/失败/最近尝试时间、版本、数量与脱敏错误持久化在 `cloud_pid_remarks_meta`，通过 `/api/admin/device-remarks/status` 查看 |
 | 数据库状态 | `yarn db:status` 查看版本、台账、pending、备份、checksum；无需启动服务 |
 
 - 审计归档：启动时检查一次，之后每 24 小时一次；按 **UTC** 截止时间与 UTC 月份归档；先写归档库并逐行校验，再从主库事务删除，失败不删除主库。归档失败不会中止服务，日志中可见错误；重启可再次触发检查。
@@ -225,13 +251,13 @@ yarn db:status --data-dir <dataDir>
 
 ### 6.1 版本与标签
 
-- 页面版本号来自 `package.json#version`（当前 `2.3.0`，tag `v2.3.0`），`vite.config.ts` 构建时注入 `__APP_VERSION__`；服务端快照清单的 `appVersion` 来自 `server/version.ts` 的 `APP_VERSION`，必须同步更新（测试会校验与 `package.json` 一致）。**改版本后必须重新构建 Web 与服务端**，否则页脚/快照版本仍是旧值；当前 `dist/` 已重建。
-- 标签名必须与 `package.json` 版本一致（当前 `2.3.0` ↔ `v2.3.0`；历史 `2.2.0` ↔ `v2.2.0`、`2.1.0` ↔ `v2.1.0`、`2.0.4` ↔ `v2.0.4`）。工作流本身**不校验**二者是否一致，发布前人工核对。`v2.3.0` 新增数据上报、归档同步、本地镜像模式与数据快照导入；`v2.2.0` 为登录“记住账号和密码”与可配置的导入环境 PID 后缀；`v2.1.0` 含管理端旧接口/别名/回退移除的**破坏性接口变更**，旧脚本迁移需指向 [api.md §1](api.md#1-总览与约定) 与 [§6.5](api.md#65-已移除的旧管理端接口一律-404)。
+- 页面版本号来自 `package.json#version`（当前 `2.4.0`，tag `v2.4.0`），`vite.config.ts` 构建时注入 `__APP_VERSION__`；服务端快照清单的 `appVersion` 来自 `server/version.ts` 的 `APP_VERSION`，必须同步更新（测试会校验与 `package.json` 一致）。**改版本后必须重新构建 Web 与服务端**，否则页脚/快照版本仍是旧值；当前 `dist/` 已重建。
+- 标签名必须与 `package.json` 版本一致（当前 `2.4.0` ↔ `v2.4.0`；历史 `2.3.0` ↔ `v2.3.0`、`2.2.0` ↔ `v2.2.0`、`2.1.0` ↔ `v2.1.0`、`2.0.4` ↔ `v2.0.4`）。工作流本身**不校验**二者是否一致，发布前人工核对。`v2.4.0` 新增云端产品备注拉取、云端优先与 schema v4；`v2.3.0` 新增数据上报、归档同步、本地镜像模式与数据快照导入；`v2.2.0` 为登录“记住账号和密码”与可配置的导入环境 PID 后缀；`v2.1.0` 含管理端旧接口/别名/回退移除的**破坏性接口变更**，旧脚本迁移需指向 [api.md §1](api.md#1-总览与约定) 与 [§6.5](api.md#65-已移除的旧管理端接口一律-404)。
 
 ### 6.2 自动构建与发布（`.github/workflows/build-on-tag.yml`）
 
 - 触发：推送**任意 tag**（`on.push.tags: ["*"]`）；`permissions: contents: write`。
-- 构建矩阵：`windows-2025`（windows-x64，zip）、`ubuntu-latest`（linux-x64，tar.gz）、`macos-15-intel`（macos-x64，tar.gz）；Node 22 + Yarn 缓存；`yarn install --frozen-lockfile` → `yarn test`（CI 干净克隆无 `data/`：预计 169 passed + 2 skipped；本地含 `data/`：26 文件 / 171 用例）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 必须存在且 ≥1,000 字节）→ 归档为 `AuthCodePlatform-<tag>-<artifact>.(zip|tar.gz)` → 上传 workflow artifact。**macOS 为何用 Intel runner**：GitHub 托管 `macos-latest`/arm64 runner 容量紧张，排队 15 分钟未启动会被取消（2026-12 实测连续 3 次）；因此选用支持到 2027-08 的 `macos-15-intel` 构建 macOS x64 包，Apple Silicon 通过 Rosetta 2 运行。不要改回 `macos-latest` 除非确认 arm64 容量恢复且需要原生包。
+- 构建矩阵：`windows-2025`（windows-x64，zip）、`ubuntu-latest`（linux-x64，tar.gz）、`macos-15-intel`（macos-x64，tar.gz）；Node 22 + Yarn 缓存；`yarn install --frozen-lockfile` → `yarn test`（CI 干净克隆无 `data/`：预计 **207 passed + 2 skipped**；本地含 `data/`：**30 文件 / 209 用例**）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 必须存在且 ≥1,000 字节）→ 归档为 `AuthCodePlatform-<tag>-<artifact>.(zip|tar.gz)` → 上传 workflow artifact。**macOS 为何用 Intel runner**：GitHub 托管 `macos-latest`/arm64 runner 容量紧张，排队 15 分钟未启动会被取消（2026-12 实测连续 3 次）；因此选用支持到 2027-08 的 `macos-15-intel` 构建 macOS x64 包，Apple Silicon 通过 Rosetta 2 运行。不要改回 `macos-latest` 除非确认 arm64 容量恢复且需要原生包。
 - `release` job 下载全部 artifact，用 `gh release create` 或 `gh release upload --clobber` 创建/更新 Release 并附带资产。
 - 标签发布前提：`package.json` 版本已更新并提交、全量测试通过、仓库处于可构建状态；构建是 `yarn test`（不含 E2E）加独立打包。`v1.1.x` 及更早标签属于重构前历史序列。
 
@@ -239,7 +265,7 @@ yarn db:status --data-dir <dataDir>
 
 `yarn package:standalone`（必须在目标 OS 执行）：先 `yarn build` → esbuild 将 `server/main.ts` 打成 CJS（`node:sqlite`/`node:sea` 外置）→ 生成 SEA blob → 复制当前 Node 可执行文件并注入 blob（`postject`）→ 输出 `release/AuthCodePlatform/`：`AuthCodePlatform(.exe)`、`public/`、`deploy/`、`config.example.json`，并**把 `deploy/DEPLOYMENT.md` 复制到包根目录**。发行包**不包含 `README.md`**，但**必须包含 `DEPLOYMENT.md`**（tag workflow 会校验；本地打包/发版前也要核对 `release/AuthCodePlatform/DEPLOYMENT.md` 存在且非空）。`release/`、`build/` 不入 Git。Windows 打包时可能出现签名相关警告，不影响未签名内部发行。**本机验证**：2026-12-24 01:36 Windows 打包成功并完成单文件 exe 冒烟（见 §1）；Linux 与 macOS x64 由 tag workflow 构建验证（macOS 用 `macos-15-intel`，产物 `macos-x64`，Apple Silicon 经 Rosetta 2 运行）。
 
-升级步骤：备份 `data/` 与配置 → 停止服务 → 替换可执行文件与 `public/`（保留数据目录与配置）→ 启动（自动迁移）→ 检查启动日志、`/healthz`、登录与数据 → 如需回退，停服后用迁移前备份 `yarn db:restore ... --force`。旧版数据兼容由 v2→v3 迁移承担；不要恢复已删除的旧 Python 项目文件（仅历史分支保留）。
+升级步骤：备份 `data/` 与配置 → 停止服务 → 替换可执行文件与 `public/`（保留数据目录与配置）→ 启动（自动迁移；v3 库首次启动升到 v4 并生成 `pre-migration-v3-*` 备份）→ 检查启动日志、`/healthz`、登录与数据 → 如需回退，停服后用迁移前备份 `yarn db:restore ... --force`。旧版数据兼容由 v2/v3→v4 迁移承担；不要恢复已删除的旧 Python 项目文件（仅历史分支保留）。
 
 ## 7. 故障排查
 
@@ -269,6 +295,11 @@ yarn db:status --data-dir <dataDir>
 | “数据快照”页不存在/重定向回首页 | 当前是常规模式（不是镜像模式）或登录会话未准备好 | 仅 `deploymentMode: "mirror"` 显示 `/snapshots`；确认配置后重启服务并重新登录 |
 | 镜像导入提示表单结构不一致/版本过高 | 快照来自不同 schema 结构，或高于本程序 `LATEST_SCHEMA_VERSION` | 升级 MacToAuthCode 或用 `normal` 模式同版本导出的快照；不要在旧程序上改库结构 |
 | 镜像导入失败/中断 | 备份空间不足、暂存被篡改、外键/行数校验失败等 | 查看返回错误与 `backups/pre-mirror-import-*`；当前活跃数据/归档/状态会回滚，重新下载完整包并预览后重试 |
+| 启动提示 `配置项 deviceRemarksPull.url ...` / `.token` / `.intervalMinutes` | `url` 不是绝对 http/https、含空白/query/hash/凭据、路径未以 `/api/device/auth_code/device_remarks/v1` 结尾；或配了 `url` 但 token 为空；或周期不在 1–1440 | 按错误修正配置；只禁用云端备注拉取就把 `url` 留空（token 可一并清空，`intervalMinutes` 仍须为 1–1440 整数） |
+| PID 清单不显示云端状态条 | 未配置 `deviceRemarksPull.url`/`token`，或状态接口尚未加载成功 | 核对配置并重启；访问 `/api/admin/device-remarks/status` 确认 `configured:true`；未配置时按设计不显示、不拉取 |
+| “立即拉取”失败/状态条显示拉取失败 | 令牌不匹配（Casdon 返回 401）、地址/反代错误、Casdon 未启用拉取（503）、网络不可达、响应校验失败或超时 | 查看状态条/`lastError`（已脱敏，不含令牌）与日志 `[云端备注] 定时拉取失败：…`；核对两边令牌与 URL、反代 TLS/路径；失败不会清空已有云端备注，修复后重试即可 |
+| 云端备注行不可编辑 / 本地修改看不到 | `remarkSource='cloud'` 时云端优先（设计如此）；本地值已保存为兜底 | 在 Casdon 设备备注页修改；删除云端备注或下一次拉取返回空后会自动回退本地值；`GET /api/admin/pids` 可看 `remarkSource` |
+| 升级后首次启动出现 `pre-migration-v3-*` 备份 | v3→v4 自动迁移（新增云端备注表/视图） | 属预期；确认 `yarn db:status` 为 v4，保留该备份直至稳定；不要手工删表或改 `schema_meta` |
 
 ## 8. 安全清单（部署/变更后核对）
 
@@ -276,6 +307,7 @@ yarn db:status --data-dir <dataDir>
 - [ ] `debug` 关闭；设备授权日志、服务日志、`migration.log` 与备份受控访问（含授权码/MAC）。
 - [ ] 仅监听可信网卡或由防火墙限制来源；对外只有 HTTP；不在不可信网络暴露管理后台。
 - [ ] 常规模式上报已配置 HTTPS，只有 `authDataUpload.token` 被按要求限制在配置文件中；日志/状态/页面未泄露令牌。
+- [ ] 若启用云端产品备注：`deviceRemarksPull.token` 仅存在于配置文件中且与 Casdon 一致；状态接口/日志/错误消息未泄露令牌；拉取地址经 HTTPS 反向代理或受控私网。
 - [ ] 镜像模式使用独立数据目录；已确认不把镜像数据目录切回常规模式对外服务；如需局域网访问已配置认证/受控访问。
 - [ ] 数据目录/配置/备份权限最小化，服务以专用低权限账号运行。
 - [ ] 已停服做一次恢复演练（使用备份副本，不直接拿生产库试验）；保留 `pre-migration` 备份直至新版本稳定。
@@ -291,6 +323,7 @@ yarn db:status --data-dir <dataDir>
 | 配置解析与端口回退 | `server/config.ts` · `server/runtime/network.ts` · `tests/config.test.ts` · `config.example.json` |
 | 迁移、备份、恢复实现 | `server/db/migrations.ts` · `server/db/restore.ts` · `server/db/cli.ts` · `tests/db-migration.test.ts` |
 | 数据模型与记录 | [data-and-records.md](data-and-records.md) |
+| 云端产品备注配置与排查 | [api.md §6.8](api.md#68-云端产品备注拉取schema-v4) · `server/services/device-remarks-pull-service.ts` · `tests/device-remarks-pull.test.ts` |
 | 接口与鉴权 | [api.md](api.md) |
 | 独立打包与工作流 | `tools/build-standalone.mjs` · `.github/workflows/build-on-tag.yml` · `deploy/` · [.agents/git-release.md](../.agents/git-release.md) |
 | 最终用户部署指引（随包） | [deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)（源文件；构建复制到发行包根目录） |

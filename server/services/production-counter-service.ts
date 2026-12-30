@@ -11,7 +11,7 @@ export class ProductionCounterService {
 
   list(){
     const rows=this.database.raw.prepare(`SELECT c.*,COALESCE(m.remark,'') remark FROM production_counters c
-      LEFT JOIN pid_metadata m ON m.pid=c.pid ORDER BY c.active DESC,c.pid COLLATE NOCASE ASC,c.pid ASC`).all() as unknown as CounterRow[]
+      LEFT JOIN effective_pid_remarks m ON m.pid=c.pid ORDER BY c.active DESC,c.pid COLLATE NOCASE ASC,c.pid ASC`).all() as unknown as CounterRow[]
     return rows.map(decode)
   }
   activeSummary(){return this.list().filter(item=>item.active)}
@@ -38,7 +38,7 @@ export class ProductionCounterService {
   /** Called inside the same write transaction as a first-time authorization claim. */
   increment(pid:string){this.database.raw.prepare('UPDATE production_counters SET count=count+1,updated_at=CURRENT_TIMESTAMP WHERE pid=? AND active=1').run(pid)}
   private get(pid:string){
-    const row=this.database.raw.prepare(`SELECT c.*,COALESCE(m.remark,'') remark FROM production_counters c LEFT JOIN pid_metadata m ON m.pid=c.pid WHERE c.pid=?`).get(pid) as unknown as CounterRow|undefined
+    const row=this.database.raw.prepare(`SELECT c.*,COALESCE(m.remark,'') remark FROM production_counters c LEFT JOIN effective_pid_remarks m ON m.pid=c.pid WHERE c.pid=?`).get(pid) as unknown as CounterRow|undefined
     if(!row)throw new Error('生产计数不存在')
     return decode(row)
   }

@@ -6,14 +6,14 @@
 
 - Node.js **≥ 22.5.0**（`node:sqlite` 实验 API；警告属正常）；Yarn **1.22.22**（`packageManager` 锁定）。不要用 npm/pnpm，不提交 `package-lock.json`。
 - 首次安装：`yarn install`（离线可 `yarn install --offline`）；Windows/Linux 均可运行；真实 Chrome 用于 E2E。
-- 当前版本 **`2.3.0`**（tag `v2.3.0`）；主分支 `master`；提交/推送状态以 `git` 为准。
+- 当前版本 **`2.4.0`**（tag `v2.4.0`）；主分支 `master`；提交/推送状态以 `git` 为准。
 
 | 目的 | 命令 |
 |---|---|
 | 开发（先构建 Web，再 watch 服务端） | `yarn dev` |
 | 类型检查（Web + Server） | `yarn typecheck` |
-| 全量 Vitest | `yarn test`（当前 **26 文件 / 171 用例**，含 data-upload 18、mirror-import 15、mirror-routes 7、data-link-config 9、tar-gzip 7、auth-mode 14 等） |
-| 构建（typecheck + Web + Server） | `yarn build`（2.3.0：重建 `dist/public` 与 `dist/server`） |
+| 全量 Vitest | `yarn test`（当前 **30 文件 / 209 用例**，含 device-remarks-config 7、device-remarks-pull 10、device-remarks-priority 9、device-remarks-ui 9、db-migration 11、mirror-import 17、data-upload 18、mirror-routes 7、auth-mode 14 等） |
+| 构建（typecheck + Web + Server） | `yarn build`（2.4.0：重建 `dist/public` 与 `dist/server`） |
 | 仅 Web / 仅 Server | `yarn build:web` / `yarn build:server` |
 | 运行构建产物 | `yarn start`（`node --experimental-sqlite dist/server/main.js`） |
 | 数据库状态 / 迁移 / 恢复 | `yarn db:status` / `yarn db:migrate` / `yarn db:restore <backup> --force` |
@@ -28,8 +28,9 @@
 ## 2. Vitest 测试地图
 
 - 原有回归（20 文件 100 项）：设备接口/契约、管理 API、Excel 导入（6 项，含导入环境）、PID、备注、生产计数、ADB、Telnet、归档、配置、时间、迁移/批次/记录/design-system 等（`records-api` 仅随会话新增字段扩展精确断言，14 项）。
-- 新增/扩展（6 文件 + 既有测试扩展，共 71 项增量）：`data-link-config` 9、`tar-gzip` 7、`data-upload` 18、`mirror-import` 15、`mirror-routes` 7、`auth-mode` 14、`design-system` +1。
-- 共 **26 文件 / 171 项**；本地有真实 `data/` 时 171 全通过（2026-12-30 复跑；`yarn typecheck` 通过，`yarn build` 通过，冻结脚本 `ok:true`）。**干净克隆/CI 没有 `data/`**：`db-migration` 真实数据副本与 `records-api` 真实归档两项既有 `it.skipIf` 自动跳过 → 预计 **169 passed + 2 skipped**（退出码 0）；可用 `AUTH_TEST_DATA_DIR` 指向只读旧快照。不要删跳过保护，也不要把 live `data/` 提交进仓库。所有数据联动/镜像测试只用临时目录与合成数据库。测试代码改动同样属于产品变更，需认真审查。
+- 数据联动/镜像（6 文件 + 既有测试扩展）：`data-link-config` 9、`tar-gzip` 7、`data-upload` 18、`mirror-import` 17（原 15 + 云端备注表/状态随镜像替换 + v3 包预览升级）、`mirror-routes` 7、`auth-mode` 14、`design-system` 适配器清单扩展。
+- 云端产品备注与 schema v4（4 个新文件 + 既有测试扩展）：`device-remarks-config` 7、`device-remarks-pull` 10、`device-remarks-priority` 9、`device-remarks-ui` 9；`db-migration` 10→11（新增 v3→v4 升级用例），并更新既有 v2→v4/fresh/CLI/真实副本断言。
+- 共 **30 文件 / 209 项**；本地有真实 `data/` 时 209 全通过（2026-12-30 复跑；`yarn typecheck` 通过，`yarn build` 通过，冻结脚本 `ok:true`）。**干净克隆/CI 没有 `data/`**：`db-migration` 真实数据副本与 `records-api` 真实归档两项既有 `it.skipIf` 自动跳过 → 预计 **207 passed + 2 skipped**（退出码 0）；可用 `AUTH_TEST_DATA_DIR` 指向只读旧快照。不要删跳过保护，也不要把 live `data/` 提交进仓库。所有数据联动/镜像/云端备注测试只用临时目录、合成数据库与假 Casdon 响应。测试代码改动同样属于产品变更，需认真审查。
 - `records-api.test.ts` 新增/强化的守卫：9 条旧端点登录后 **404**（未登录访问 `/api/admin/*` 仍先 401，包括已移除路径；独立包冒烟已验证）；`page_size` 与单数 `action` 被忽略；imports 只认 camelCase、`fileName` 缺省回退上传文件名、`batchKey` 隔离、snake_case 忽略、`environment` 后缀与非法值 400；`records/log-archives`、`exports/assigned`、`exports/pid-remarks`、`imports/template`。
 - 运行单个文件：`node ./node_modules/vitest/vitest.mjs run tests/<name>.test.ts`。
 - **不要**为了让测试通过而删断言/放宽校验；先判断是产品缺陷、测试假设还是数据状态变化（如真实库迁移后被使用，见 [pitfalls.md](pitfalls.md)）。
@@ -38,7 +39,7 @@
 
 - 测试代码在 `tests/e2e/`（可复用、提交）；隔离驱动/依赖在 `.qa/`（`playwright-core`、`axe-core`、临时副本、日志、现场；**忽略，不提交**）；产物写到 `artifacts/`（截图、报告、a11y JSON；**忽略，可重生成**）。
 - 安装隔离依赖（一次性）：`cd .qa; yarn add playwright-core axe-core --non-interactive; cd ..`。使用系统 Chrome；可用 `QA_CHROME=<path>` 覆盖路径。
-- **旧基线数据源（只读）**：完整 full 套件固定期望旧库基线 **297 授权码（206 可用 / 91 已分配）、31 审计、22 imported、logs 11、归档 2310、2 legacy 批次**。真实 `data/` 已迁移 v3 且持续被业务使用（00:50 审计 33；后续最新观测 35；logs 13+），**不能作基线**。标准做法：把 `data/backups/pre-migration-v2-20261223-163155.db` 复制为 `.qa/tmp/e2e-baseline-source/auth-platform.db`，复制 `data/audit-archives/`（至少 `audit-2026-08.db`）到 `.qa/tmp/e2e-baseline-source/audit-archives/`；**不要用应用预先打开该目录**。然后设置环境变量再跑 full：
+- **旧基线数据源（只读）**：完整 full 套件固定期望旧库基线 **297 授权码（206 可用 / 91 已分配）、31 审计、22 imported、logs 11、归档 2310、2 legacy 批次**。交付时真实 `data/` 已迁移 v3 且持续被业务使用（00:50 审计 33；后续最新观测 35；logs 13+），**不能作基线**；本版本首次启动真实 `data/` 会迁移到 v4。标准做法：把 `data/backups/pre-migration-v2-20261223-163155.db` 复制为 `.qa/tmp/e2e-baseline-source/auth-platform.db`，复制 `data/audit-archives/`（至少 `audit-2026-08.db`）到 `.qa/tmp/e2e-baseline-source/audit-archives/`；**不要用应用预先打开该目录**。然后设置环境变量再跑 full：
 
   ```powershell
   $env:QA_LEGACY_DATA_DIR = (Resolve-Path .qa/tmp/e2e-baseline-source).Path
@@ -76,9 +77,10 @@
 | 管理端接口 / 路径清理 | 上述 + `records-api`（旧端点 404、别名忽略、imports camelCase）+ 同步 `docs/api.md`/`.agents/` + E2E；旧路径/别名/回退不得恢复 |
 | 冻结设备接口 | 上述 + 冻结基线脚本 + `device-api`/`endpoint-contract` + 真实进程冒烟；常规模式不得改变旧行为；镜像模式的禁用路由/服务层分配拒绝由 `mirror-routes` 覆盖，基线中 `distribution-service.ts` 哈希更新必须说明原因 |
 | 数据上报 / 归档同步 / 镜像模式 / 快照导入 | `yarn typecheck`、`yarn test`（重点 data-link-config、tar-gzip、data-upload、mirror-import、mirror-routes、auth-mode）、`yarn build`、冻结脚本；真实双服务联调仅用临时目录与合成 DB，不碰真实 `data/` 或令牌；改前端模式/上报/快照页另跑 typecheck/test/build 与浏览器冒烟/axe |
+| 云端产品备注 / 云端优先 / 拉取配置 | `yarn typecheck`、`yarn test`（重点 device-remarks-config、device-remarks-pull、device-remarks-priority、device-remarks-ui、db-migration、mirror-import、design-system）、`yarn build`、冻结脚本；联调仅用临时目录、合成备注与假令牌；同步 docs/operations、deploy/DEPLOYMENT、config.example.json、.agents/configuration；不新增页面/导航，样式只在 pages-workbench.css |
 | 数据库/迁移/回填 | `db-migration`、`import-batch`、`records-api`；在隔离副本练 `db:status`/`db:migrate`/`db:restore`；绝不写 live data |
 | 配置/启动/打包/部署指引 | `config.test.ts`、`yarn build`、必要时 `yarn package:standalone` 冒烟并核对包根 `DEPLOYMENT.md`；核对 `deploy/DEPLOYMENT.md`、`docs/operations.md`、`config.example.json`、deploy 示例；tag workflow 校验 |
-| 发版/标签 | 先看 [git-release.md](git-release.md)；版本/构建/测试（26 文件 / 171 用例）、版本一致性、打包与 `DEPLOYMENT.md` 校验 |
+| 发版/标签 | 先看 [git-release.md](git-release.md)；版本/构建/测试（30 文件 / 209 用例）、版本一致性、打包与 `DEPLOYMENT.md` 校验 |
 
 ## 6. 文档维护流程（本次重组后约定）
 

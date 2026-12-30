@@ -20,7 +20,7 @@ config.example.json    配置示例（复制为 config.json 后按需修改）
 
 - 操作系统：Windows 10/11 或 Windows Server、主流 Linux 发行版、macOS（Intel x64；Apple Silicon 使用 Rosetta 2）；具体以发行包构建平台为准。
 - 架构：与发行包标注一致（Windows x64 / Linux x64 / macOS x64）。
-- 网络：管理后台与设备接口共用同一个 HTTP 端口（默认 `8080`），默认监听 `0.0.0.0`；请放行实际使用的端口。启用数据上报时，宿主机还需能经 HTTPS 访问配置的 Casdon 地址。
+- 网络：管理后台与设备接口共用同一个 HTTP 端口（默认 `8080`），默认监听 `0.0.0.0`；请放行实际使用的端口。启用数据上报或云端产品备注拉取时，宿主机还需能经 HTTPS 访问配置的 Casdon 地址。
 - 数据目录：程序所在目录必须可写（默认 `./data`），或通过配置指定其他可写目录。
 - 可选组件：使用 ADB 写入需要宿主机安装 Android SDK Platform Tools 且 `adb` 在服务进程 `PATH` 中；使用 Telnet 写入需要目标设备网络可达。不使用的功能无需准备。
 - 本程序仅提供 HTTP，不含 HTTPS，设计用于可信局域网；不要直接暴露到公网。需要跨网访问时，应在反向代理层终止 TLS 并限制来源。
@@ -76,6 +76,11 @@ chmod +x ./AuthCodePlatform
     "url": "",
     "token": "",
     "intervalMinutes": 300
+  },
+  "deviceRemarksPull": {
+    "url": "",
+    "token": "",
+    "intervalMinutes": 30
   }
 }
 ```
@@ -89,6 +94,7 @@ chmod +x ./AuthCodePlatform
 - 调试：默认只打印设备授权请求/响应；需要完整 HTTP 调试日志时设置 `--debug` 或 `"debug": true`。设备请求日志含授权码与载荷，请按敏感日志保护。
 - 批量导入的“导入环境”选择由配置文件的 `"importEnvironmentEnabled"` 控制：默认 `false`，不显示该选择，所有导入固定按正式环境处理（PID 不追加 `_test`/`_dev`）；设为 `true` 后才显示正式环境/测试环境/开发环境选项。修改后需重启服务。
 - **数据上报（可选，常规模式）**：在 `config.json` 设置 `deploymentMode: "normal"`，并把 `authDataUpload.url` 填为 Casdon 数据接口前缀（到 `/api/device/auth_code/auth_data/v1`），`token` 填 Casdon 后台“授权码 → 数据管理 → 数据源”生成的一次性令牌，`intervalMinutes` 默认 300（5 小时）。`url` 留空或删除即完全不上报；`url` 非空而缺 token/周期非法会拒绝启动。启动后先上报一次，之后按周期执行；运行总览可点“立即上报”。上报令牌只保存在配置文件中，不要写入工单/日志/页面，也不要提交到 Git。
+- **云端产品备注（可选，常规/镜像模式都可用）**：在 Casdon 后台“授权码 → 设备备注”维护 PID 产品备注，并在 Casdon 配置 `modules["device-remarks"].pullToken` 设置拉取令牌；在 Mac 侧 `config.json` 填 `deviceRemarksPull.url`（到 `/api/device/auth_code/device_remarks/v1`，可带反代子路径前缀，不要带 query/hash 或账号密码）、`token`（与 Casdon 的 `pullToken` 相同）与 `intervalMinutes`（默认 30）。`url` 留空或删除即完全禁用（不发起请求、页面不显示云端状态条）；`url` 非空而 token 为空、地址不合规或周期非法会拒绝启动。启用后启动约 100ms 先拉取一次，之后定时拉取，也可在“PID 清单”页点“立即拉取”。云端备注优先于本地备注，带“云端”标记的行不能在本地编辑（请在 Casdon 设备备注页修改）；本地备注仍可维护，在云端备注删除或拉取为空时自动回退。拉取失败会保留上一次成功的云端备注，并在状态条显示脱敏后的失败原因。拉取令牌只保存在配置文件中，不写入数据库、页面、状态接口或日志，也不要提交到 Git。
 - **本地镜像模式（查看供应商快照专用）**：使用独立部署目录与独立 `dataDir`，把 `deploymentMode` 改为 `"mirror"`，建议 `"host": "127.0.0.1"`、并移除/留空数据上报配置。镜像模式禁用设备授权、ADB/Telnet、PID 分发开关与生产计数启停，不上报、不自动归档；登录后在“工作台 → 数据快照”选择从 Casdon 下载的完整 `.tar.gz` 包，预览并确认后才会清空本地数据并应用快照。替换前会自动备份到 `data/backups/pre-mirror-import-*.db` 与对应 `-archives` 目录，失败会回滚；导入无需重启。不要把镜像数据目录改回 `normal` 模式对外服务。
 
 ## 4. 验证服务
@@ -98,8 +104,9 @@ chmod +x ./AuthCodePlatform
    - 浏览器打开 `http://<主机>:<实际端口>/healthz`，应返回 `{"success":true,"message":"ok"}`；或
    - `curl -i http://127.0.0.1:<实际端口>/healthz`
 3. 常规模式启用数据上报时：运行总览应出现“数据上报”区域并显示“已配置”；点击“立即上报”后应显示最近成功时间与归档文件数，失败原因会显示在卡片中。
-4. 镜像模式：侧栏应显示“镜像模式”标记，ADB/Telnet 入口隐藏；打开“数据快照”可看到当前快照与导入区域，导入前会先显示完整预览与清空本地数据警告。
-5. 如无法访问：确认进程仍在运行、端口与防火墙、`public/` 是否与可执行文件同目录（或 `publicDir` 配置正确）；查看启动日志中的最终端口与错误。
+4. 启用云端产品备注时：“PID 清单”页顶部出现云端状态条（云端备注条数、已同步时间、“立即拉取”）；点击“立即拉取”后应显示最新同步时间与数量（若 Casdon 尚无备注则为 0 条）；失败原因会显示在状态条中。
+5. 镜像模式：侧栏应显示“镜像模式”标记，ADB/Telnet 入口隐藏；打开“数据快照”可看到当前快照与导入区域，导入前会先显示完整预览与清空本地数据警告。
+6. 如无法访问：确认进程仍在运行、端口与防火墙、`public/` 是否与可执行文件同目录（或 `publicDir` 配置正确）；查看启动日志中的最终端口与错误。
 
 ## 5. 注册为系统服务（长期运行）
 
@@ -132,8 +139,8 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 ## 6. 备份、升级与回滚
 
-- **备份**：停机后复制整个 `data/` 目录（包含 `auth-platform.db`、`-wal`、`-shm`、`backups/`、`audit-archives/`、`migration.log`，以及镜像模式的 `mirror-state.json`、`mirror-staging/` 和常规模式的 `auth-data-upload-state.json`）；或至少复制主库与 WAL/SHM。不要在服务运行时只复制单个数据库文件。
-- **升级**：停止服务 → 备份 `data/` 与 `config.json` → 替换程序本体、`public/`、`deploy/`、`DEPLOYMENT.md`（不要覆盖 `data/` 和 `config.json`）→ 启动。程序会自动检查并迁移数据库；迁移前会自动备份到 `data/backups/`，日志写入 `data/migration.log`。
+- **备份**：停机后复制整个 `data/` 目录（包含 `auth-platform.db`（含云端产品备注与同步状态）、`-wal`、`-shm`、`backups/`、`audit-archives/`、`migration.log`，以及镜像模式的 `mirror-state.json`、`mirror-staging/` 和常规模式的 `auth-data-upload-state.json`）；或至少复制主库与 WAL/SHM。不要在服务运行时只复制单个数据库文件。
+- **升级**：停止服务 → 备份 `data/` 与 `config.json` → 替换程序本体、`public/`、`deploy/`、`DEPLOYMENT.md`（不要覆盖 `data/` 和 `config.json`）→ 启动。程序会自动检查并迁移数据库（旧 v3 库会升级到 v4 并新增云端备注表/视图）；迁移前会自动备份到 `data/backups/`（如 `pre-migration-v3-*.db`），日志写入 `data/migration.log`。
 - **回滚程序**：停止服务 → 换回旧程序本体/`public/` → 启动（若旧程序不识别新结构，请按下一行恢复数据备份）。
 - **回滚数据**：停止服务 → 用 `data/backups/pre-migration-v2-*.db` 或你手动留档的旧库替换 `data/auth-platform.db`，并删除同目录 `auth-platform.db-wal`、`auth-platform.db-shm` → 启动（新程序会自动重新迁移）。若使用源码部署，仓库还提供 `yarn db:status`、`yarn db:migrate`、`yarn db:restore <backup> --force` 等安全维护命令；独立可执行发行包不包含该 Node CLI，使用文件级备份/恢复即可。
 - **不要**删除 `data/backups/`、`audit-archives/` 或修改正在使用中的数据库；恢复前必须确认服务已停止。
@@ -153,7 +160,10 @@ Set-ExecutionPolicy -Scope Process Bypass
 | 运行总览显示“未配置数据上报” | `authDataUpload.url` 为空、`deploymentMode` 不是 `normal`，或 `url` 已配置但启动时报配置错误（看日志） |
 | 数据上报失败/数据陈旧 | 核对 Casdon 数据接口前缀、令牌、HTTPS 证书/反代大小与超时，以及宿主机到 Casdon 的出站网络；在运行总览点“立即上报”查看失败原因 |
 | 镜像模式找不到“数据快照” | `deploymentMode` 不是 `mirror`（或重启后未生效）；确认使用独立镜像配置与数据目录后重启并重新登录 |
-| 导入提示不兼容/失败 | 确认使用 MacToAuthCode 支持的 schema（当前最高 v3）；升级程序后重试。快照包应从 Casdon 下载完整包，不要手工改包；失败时当前数据不会被替换 |
+| 导入提示不兼容/失败 | 确认使用 MacToAuthCode 支持的 schema（当前最高 v4，旧 v1/v2/v3 包会先在暂存副本升级）；升级程序后重试。快照包应从 Casdon 下载完整包，不要手工改包；失败时当前数据不会被替换 |
+| PID 清单不显示云端状态条 | 未配置 `deviceRemarksPull.url`/`token`，或配置有误导致启动失败；核对配置并查看启动日志与 `/api/admin/device-remarks/status` 的 `configured` |
+| “立即拉取”失败或状态条显示拉取失败 | 核对 Casdon 的 `modules["device-remarks"].pullToken` 与 Mac 的 `deviceRemarksPull.token` 是否一致、Casdon 是否启用拉取（未配置令牌返回 503）、URL/反代路径与 HTTPS、网络连通性；查看状态条中的脱敏失败原因。失败不会清空已有云端备注，修复后重试即可 |
+| 云端备注行不能编辑 / 本地备注不显示 | 云端备注优先是设计行为（带“云端”标记）；请在 Casdon“设备备注”页修改，删除云端备注或下次拉取为空后会自动回退本地备注 |
 
 ## 8. 安全清单（上线前）
 
@@ -162,6 +172,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 - [ ] 已明确 `dataDir` 位置并制定备份策略；备份文件访问权限受控。
 - [ ] 如启用 ADB/Telnet：宿主机/设备访问范围受控，操作密码只告知授权人员。
 - [ ] 如启用数据上报：Casdon 地址使用 HTTPS/受控私网，数据源令牌仅保存在受控配置中；已确认运行总览的状态与“立即上报”可用。
+- [ ] 如启用云端产品备注：Casdon 地址使用 HTTPS/受控私网，`deviceRemarksPull.token` 仅保存在受控配置中且与 Casdon 一致；状态条与“立即拉取”可用，令牌未出现在日志/页面/工单中。
 - [ ] 如部署镜像模式：使用独立目录与数据目录，未把设备/管理后台暴露给不可信网络，也未将镜像目录切回常规模式对外服务。
 - [ ] 升级/恢复前已停机并留存 `data/` 整目录备份。
 - [ ] 记住：平台不维护设备白名单，设备领取接口按 PID + MAC 规则公开提供；请通过网络边界控制来源。
