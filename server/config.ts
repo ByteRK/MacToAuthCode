@@ -2,6 +2,15 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { isSea as runtimeIsSea } from 'node:sea'
 import { resolveTimeZone } from './domain/time.js'
+import {
+  DEFAULT_UPLOAD_INTERVAL_MINUTES,
+  MAX_UPLOAD_INTERVAL_MINUTES,
+  MIN_UPLOAD_INTERVAL_MINUTES,
+  type AuthDataUploadSettings,
+  type DeploymentMode,
+} from '../shared/data-link.js'
+
+export type { AuthDataUploadSettings, DeploymentMode }
 
 export interface AppConfig {
   appName: string; host: string; port: number; adminUser: string; adminPassword: string; operationPassword:string
@@ -10,10 +19,15 @@ export interface AppConfig {
   importEnvironmentEnabled?: boolean
   /** Single display time zone for admin pages, console logs and Excel exports; timestamps stay UTC in the database. */
   timeZone:string
+  /** `normal` (default) serves the full platform including device distribution; `mirror` is a read-mostly local copy. */
+  deploymentMode?: DeploymentMode
+  /** Auth data upload target. A missing/empty url disables uploading completely; the token is never logged or persisted. */
+  authDataUpload?: AuthDataUploadSettings
 }
 
 interface FileConfig {
   appName?:string;host?:string;port?:number|string;adminUser?:string;adminPassword?:string;operationPassword?:string;dataDir?:string;publicDir?:string;debug?:boolean|string;importEnvironmentEnabled?:boolean|string;timezone?:string
+  deploymentMode?:unknown; authDataUpload?:unknown
 }
 
 export interface ConfigLoadOptions {
@@ -37,7 +51,51 @@ function readJsonConfig(path:string,required:boolean):FileConfig {
   if(config.port!==undefined&&typeof config.port!=='number'&&typeof config.port!=='string')throw new Error('配置项 port 必须是数字')
   if(config.debug!==undefined&&typeof config.debug!=='boolean'&&typeof config.debug!=='string')throw new Error('配置项 debug 必须是布尔值')
   if(config.importEnvironmentEnabled!==undefined&&typeof config.importEnvironmentEnabled!=='boolean'&&typeof config.importEnvironmentEnabled!=='string')throw new Error('配置项 importEnvironmentEnabled 必须是布尔值')
+  if(config.deploymentMode!==undefined&&typeof config.deploymentMode!=='string')throw new Error('配置项 deploymentMode 必须是 normal 或 mirror')
   return config as FileConfig
+}
+
+/** Default deployment mode is `normal`; any other value than `normal`/`mirror` is a startup error. */
+export function normalizeDeploymentMode(value:unknown):DeploymentMode {
+  if(value===undefined)return 'normal'
+  if(value==='normal'||value==='mirror')return value
+  throw new Error('配置项 deploymentMode 必须是 normal 或 mirror')
+}
+
+/**
+ * Normalises `authDataUpload` from config.json (and from already-normalised settings on AppConfig):
+ * - url missing/null/blank disables upload entirely (token is dropped, interval still validated/defaulted)
+ * - otherwise the url must be an absolute http/https URL without query/hash, the token non-empty
+ * - intervalMinutes must be an integer in 1..1440 and defaults to 300
+ */
+export function parseAuthDataUpload(input:unknown):AuthDataUploadSettings {
+  if(input===undefined)return {url:null,token:null,intervalMinutes:DEFAULT_UPLOAD_INTERVAL_MINUTES}
+  if(input===null||typeof input!=='object'||Array.isArray(input))throw new Error('配置项 authDataUpload 必须是对象')
+  const raw=input as Record<string,unknown>
+  if(raw.url!==undefined&&raw.url!==null&&typeof raw.url!=='string')throw new Error('配置项 authDataUpload.url 必须是字符串')
+  if(raw.token!==undefined&&raw.token!==null&&typeof raw.token!=='string')throw new Error('配置项 authDataUpload.token 必须是字符串')
+  const intervalInput=raw.intervalMinutes
+  let intervalMinutes=DEFAULT_UPLOAD_INTERVAL_MINUTES
+  if(intervalInput!==undefined){
+    if(typeof intervalInput!=='number'||!Number.isInteger(intervalInput)||intervalInput<MIN_UPLOAD_INTERVAL_MINUTES||intervalInput>MAX_UPLOAD_INTERVAL_MINUTES)throw new Error(`配置项 authDataUpload.intervalMinutes 必须是 ${MIN_UPLOAD_INTERVAL_MINUTES}-${MAX_UPLOAD_INTERVAL_MINUTES} 的整数`)
+    intervalMinutes=intervalInput
+  }
+  const url=(raw.url??'').trim()
+  if(!url)return {url:null,token:null,intervalMinutes}
+  if(/\s/.test(url)||url.includes('?')||url.includes('#'))throw new Error('配置项 authDataUpload.url 不能包含空白、query 或 hash')
+  let parsed:URL
+  try{parsed=new URL(url)}catch{throw new Error('配置项 authDataUpload.url 必须是有效的绝对 http/https 地址')}
+  if(parsed.protocol!=='http:'&&parsed.protocol!=='https:')throw new Error('配置项 authDataUpload.url 必须是有效的绝对 http/https 地址')
+  if(!parsed.hostname)throw new Error('配置项 authDataUpload.url 必须是有效的绝对 http/https 地址')
+  if(parsed.search||parsed.hash)throw new Error('配置项 authDataUpload.url 不能包含空白、query 或 hash')
+  const token=(raw.token??'').trim()
+  if(!token)throw new Error('配置项 authDataUpload.url 已配置时 token 不能为空')
+  return {url:url.replace(/\/+$/,''),token,intervalMinutes}
+}
+
+/** Resolve the deployment mode from an AppConfig-shaped value (used by buildApp and tooling). */
+export function resolveDeploymentMode(config:Pick<AppConfig,'deploymentMode'>):DeploymentMode {
+  return normalizeDeploymentMode(config.deploymentMode)
 }
 
 /** CLI > environment > JSON file > built-in defaults. Credentials never enter the database. */
@@ -64,6 +122,8 @@ export function loadConfig(options:ConfigLoadOptions={}):AppConfig {
     debug:parseBoolean(cliDebug??env.AUTH_PLATFORM_DEBUG??file.debug??false,'debug'),
     importEnvironmentEnabled:parseBoolean(file.importEnvironmentEnabled??false,'importEnvironmentEnabled'),
     timeZone:resolveTimeZone(argument('timezone',argv)??env.AUTH_PLATFORM_TIMEZONE??file.timezone),
+    deploymentMode:normalizeDeploymentMode(file.deploymentMode),
+    authDataUpload:parseAuthDataUpload(file.authDataUpload),
   }
   if(!Number.isInteger(config.port)||config.port<1||config.port>65535)throw new Error('端口必须在 1-65535 之间')
   if(!config.appName.trim())throw new Error('系统名称不能为空')

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import type { AppIconName } from '../components/icons'
-import { NAVIGATION } from '../navigation'
+import { navigationFor } from '../navigation'
 import { session } from '../stores/session'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import { toast } from '../composables/useToast'
@@ -18,13 +18,9 @@ const loggingOut = ref(false)
 const sidebarRef = ref<HTMLElement | null>(null)
 const menuButtonRef = ref<HTMLButtonElement | null>(null)
 const appVersion = __APP_VERSION__
+const isMirror = computed(() => session.state.deploymentMode === 'mirror')
 
-const sections = computed(() =>
-  NAVIGATION.map((section) => ({
-    ...section,
-    items: section.items.filter((item) => session.can(item.permission)),
-  })).filter((section) => section.items.length),
-)
+const sections = computed(() => navigationFor(session.state.deploymentMode, (permission) => session.can(permission)))
 
 const sidebarInert = computed(() => isMobile.value && !navOpen.value)
 const mainInert = computed(() => isMobile.value && navOpen.value)
@@ -145,8 +141,11 @@ const brandIcon: AppIconName = 'shield'
           <AppIcon :name="brandIcon" />
         </router-link>
         <div class="brand-copy">
-          <strong>授权码平台</strong>
-          <span class="brand-version">v{{ appVersion }}</span>
+          <div class="brand-copy__line">
+            <strong>授权码平台</strong>
+            <span class="brand-version">v{{ appVersion }}</span>
+          </div>
+          <span v-if="isMirror" class="brand-mode"><AppIcon name="database" size="xs" />镜像模式</span>
         </div>
         <button type="button" class="icon-button sidebar-close" aria-label="关闭导航" @click="closeNav(true)">
           <AppIcon name="close" size="sm" />
@@ -195,7 +194,7 @@ const brandIcon: AppIconName = 'shield'
     <div class="sidebar-scrim" aria-hidden="true" @click="closeNav(true)" />
 
     <div class="app-main-wrap" :inert="mainInert ? true : undefined" :aria-hidden="mainInert ? 'true' : undefined">
-      <header class="mobile-topbar">
+      <div class="mobile-topbar" role="region" aria-label="移动端顶部栏">
         <button
           ref="menuButtonRef"
           type="button"
@@ -211,7 +210,8 @@ const brandIcon: AppIconName = 'shield'
           <span class="brand-mark brand-mark--sm"><AppIcon :name="brandIcon" /></span>
           <strong>授权码平台</strong>
         </router-link>
-      </header>
+        <span v-if="isMirror" class="brand-mode mobile-brand__mode">镜像模式</span>
+      </div>
 
       <main id="main-content" class="app-main" tabindex="-1">
         <div class="page-container">

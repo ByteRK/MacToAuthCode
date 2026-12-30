@@ -6,14 +6,14 @@
 
 - Node.js **≥ 22.5.0**（`node:sqlite` 实验 API；警告属正常）；Yarn **1.22.22**（`packageManager` 锁定）。不要用 npm/pnpm，不提交 `package-lock.json`。
 - 首次安装：`yarn install`（离线可 `yarn install --offline`）；Windows/Linux 均可运行；真实 Chrome 用于 E2E。
-- 当前版本 **`2.2.0`**（tag `v2.2.0`）；主分支 `master`；提交/推送状态以 `git` 为准。
+- 当前版本 **`2.3.0`**（tag `v2.3.0`）；主分支 `master`；提交/推送状态以 `git` 为准。
 
 | 目的 | 命令 |
 |---|---|
 | 开发（先构建 Web，再 watch 服务端） | `yarn dev` |
 | 类型检查（Web + Server） | `yarn typecheck` |
-| 全量 Vitest | `yarn test`（当前 **20 文件 / 100 用例**，`records-api` 14 项、`excel-import` 6 项、`remembered-login` 3 项） |
-| 构建（typecheck + Web + Server） | `yarn build`（2.2.0：2026-12-28 重建 `dist/public` 与 `dist/server`） |
+| 全量 Vitest | `yarn test`（当前 **26 文件 / 171 用例**，含 data-upload 18、mirror-import 15、mirror-routes 7、data-link-config 9、tar-gzip 7、auth-mode 14 等） |
+| 构建（typecheck + Web + Server） | `yarn build`（2.3.0：重建 `dist/public` 与 `dist/server`） |
 | 仅 Web / 仅 Server | `yarn build:web` / `yarn build:server` |
 | 运行构建产物 | `yarn start`（`node --experimental-sqlite dist/server/main.js`） |
 | 数据库状态 / 迁移 / 恢复 | `yarn db:status` / `yarn db:migrate` / `yarn db:restore <backup> --force` |
@@ -27,9 +27,9 @@
 
 ## 2. Vitest 测试地图
 
-- 既有回归（11 文件 45 项）：设备接口/契约、管理 API、Excel 导入（6 项，含导入环境）、PID、备注、生产计数、ADB、Telnet、归档、配置、时间。
-- 新增/扩展（9 文件 55 项）：`db-migration` 9、`import-batch` 7、`records-api` **14**、`endpoint-contract` 7、`record-config` 4、`merge-records` 4、`auth-redirect` 2、`design-system` 5、`remembered-login` 3。
-- 共 **20 文件 / 100 项**；本地有真实 `data/` 时 100 全通过（2026-12-28 复跑；`yarn typecheck` 通过，`yarn build` 通过，冻结脚本 `ok:true`）。**干净克隆/CI 没有 `data/`**：`db-migration` 真实数据副本与 `records-api` 真实归档两项用 `it.skipIf` 自动跳过 → **98 passed + 2 skipped**（退出码 0）；可用 `AUTH_TEST_DATA_DIR` 指向只读旧快照。不要删这两个跳过保护，也不要把 live `data/` 提交进仓库。测试代码改动同样属于产品变更，需认真审查。
+- 原有回归（20 文件 100 项）：设备接口/契约、管理 API、Excel 导入（6 项，含导入环境）、PID、备注、生产计数、ADB、Telnet、归档、配置、时间、迁移/批次/记录/design-system 等（`records-api` 仅随会话新增字段扩展精确断言，14 项）。
+- 新增/扩展（6 文件 + 既有测试扩展，共 71 项增量）：`data-link-config` 9、`tar-gzip` 7、`data-upload` 18、`mirror-import` 15、`mirror-routes` 7、`auth-mode` 14、`design-system` +1。
+- 共 **26 文件 / 171 项**；本地有真实 `data/` 时 171 全通过（2026-12-30 复跑；`yarn typecheck` 通过，`yarn build` 通过，冻结脚本 `ok:true`）。**干净克隆/CI 没有 `data/`**：`db-migration` 真实数据副本与 `records-api` 真实归档两项既有 `it.skipIf` 自动跳过 → 预计 **169 passed + 2 skipped**（退出码 0）；可用 `AUTH_TEST_DATA_DIR` 指向只读旧快照。不要删跳过保护，也不要把 live `data/` 提交进仓库。所有数据联动/镜像测试只用临时目录与合成数据库。测试代码改动同样属于产品变更，需认真审查。
 - `records-api.test.ts` 新增/强化的守卫：9 条旧端点登录后 **404**（未登录访问 `/api/admin/*` 仍先 401，包括已移除路径；独立包冒烟已验证）；`page_size` 与单数 `action` 被忽略；imports 只认 camelCase、`fileName` 缺省回退上传文件名、`batchKey` 隔离、snake_case 忽略、`environment` 后缀与非法值 400；`records/log-archives`、`exports/assigned`、`exports/pid-remarks`、`imports/template`。
 - 运行单个文件：`node ./node_modules/vitest/vitest.mjs run tests/<name>.test.ts`。
 - **不要**为了让测试通过而删断言/放宽校验；先判断是产品缺陷、测试假设还是数据状态变化（如真实库迁移后被使用，见 [pitfalls.md](pitfalls.md)）。
@@ -74,10 +74,11 @@
 | 记录配置/前端 API/视图逻辑 | `yarn typecheck`、`yarn test`、`yarn build`、相关 E2E（或说明未重跑理由与替代验证） |
 | 后端服务/查询/导入/导出/审计 | `yarn typecheck`、`yarn test`、`yarn build`、`node scripts/verify-frozen-endpoints.mjs`、相关 E2E |
 | 管理端接口 / 路径清理 | 上述 + `records-api`（旧端点 404、别名忽略、imports camelCase）+ 同步 `docs/api.md`/`.agents/` + E2E；旧路径/别名/回退不得恢复 |
-| 冻结设备接口 | 上述 + 冻结基线脚本 + `device-api`/`endpoint-contract` + 真实进程冒烟；不得改变旧行为（只有这两个接口保留兼容） |
+| 冻结设备接口 | 上述 + 冻结基线脚本 + `device-api`/`endpoint-contract` + 真实进程冒烟；常规模式不得改变旧行为；镜像模式的禁用路由/服务层分配拒绝由 `mirror-routes` 覆盖，基线中 `distribution-service.ts` 哈希更新必须说明原因 |
+| 数据上报 / 归档同步 / 镜像模式 / 快照导入 | `yarn typecheck`、`yarn test`（重点 data-link-config、tar-gzip、data-upload、mirror-import、mirror-routes、auth-mode）、`yarn build`、冻结脚本；真实双服务联调仅用临时目录与合成 DB，不碰真实 `data/` 或令牌；改前端模式/上报/快照页另跑 typecheck/test/build 与浏览器冒烟/axe |
 | 数据库/迁移/回填 | `db-migration`、`import-batch`、`records-api`；在隔离副本练 `db:status`/`db:migrate`/`db:restore`；绝不写 live data |
 | 配置/启动/打包/部署指引 | `config.test.ts`、`yarn build`、必要时 `yarn package:standalone` 冒烟并核对包根 `DEPLOYMENT.md`；核对 `deploy/DEPLOYMENT.md`、`docs/operations.md`、`config.example.json`、deploy 示例；tag workflow 校验 |
-| 发版/标签 | 先看 [git-release.md](git-release.md)；版本/构建/测试（19/97）、版本一致性、打包与 `DEPLOYMENT.md` 校验 |
+| 发版/标签 | 先看 [git-release.md](git-release.md)；版本/构建/测试（26 文件 / 171 用例）、版本一致性、打包与 `DEPLOYMENT.md` 校验 |
 
 ## 6. 文档维护流程（本次重组后约定）
 

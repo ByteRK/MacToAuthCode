@@ -15,7 +15,7 @@
   - `yarn db:migrate`
   - `yarn db:restore <backup.db> --force`（先备份当前库、校验备份、原子替换、失败自动回滚；非空 WAL 无 `--force` 保护）
 - 迁移测试 `tests/db-migration.test.ts`（9 项）覆盖：事务失败回滚/重试、备份失败中止、checksum 篡改、fresh 链、无/错误 schema_meta、真实数据副本、CLI restore。任何迁移改动必须让整组通过。
-- 当前 Vitest 基线：**20 文件 / 100 用例**（`records-api` 14 项、`excel-import` 6 项、`remembered-login` 3 项；2026-12-28 全通过）。
+- 当前 Vitest 基线：**26 文件 / 171 用例**（`records-api` 14 项、`excel-import` 6 项、`remembered-login` 3 项，新增 data-upload 18、mirror-import 15、mirror-routes 7、data-link-config 9、tar-gzip 7、auth-mode 14 等；2026-12-30 全通过）。
 
 ## 2. 当前真实 `data/` 状态（重要）
 
@@ -55,9 +55,18 @@
 - 归档生命周期：`AuditArchiveService` 启动检查一次 + 每 24h；按月份写 `data/audit-archives/audit-YYYY-MM.db`；完整校验成功后才删除主库旧记录；失败不改动主库并记录错误。不要为了测试方便关闭归档校验/直接删主库。
 - `auth_codes` 分配记录：只展示成功分配；默认 `assigned_at DESC, id DESC`；筛选/排序/分页/facets 由 `RecordService`/repository 提供；`facets.batches` 仅统计已分配且 `source_batch` 非空的记录（无批次的不计入），`facets.pids` 来自全部 PID；以测试与 oracle 为准。
 
+## 5.1 数据联动（文件级元数据，不改主库 schema）
+
+- 数据上报与镜像不新增数据库表/迁移版本；主库仍为 schema v3。新增文件：`auth-data-upload-state.json`（常规模式上报状态/已上传归档，原子写、不含令牌）、`mirror-state.json`（`current` + newest-first、含当前的最新 30 条 `history`）、`mirror-staging/<previewId>/`（默认 30 分钟过期）、`backups/pre-mirror-import-<stamp>.db` 与 `<stamp>-archives/`。它们与 `data/` 一样敏感且必须整体备份，不能放进静态目录。
+- 快照/归档均由 `VACUUM INTO` 生成一致单文件（包含 WAL 已提交页）；不要直接复制活库或归档文件。归档独立按内容变化上传（同一月份文件会追加，不能只看是否出现新文件），快照清单 `archiveSet` 固定引用归档版本；上传主库快照包只含 `manifest.json` + `main.db`，归档通过 Casdon `/archives` 单独上传。
+- 服务端 422 表示引用的归档资产缺失：上报服务清空本地已上传归档记录、重传当前全部归档并重试快照一次。失败只记录，不阻塞业务、不保存离线历史队列。`DataUploadService` 与 `MirrorService` 为单实例内存状态，不能多进程共享同一 `dataDir`。
+- 镜像导入仅在 `deploymentMode: "mirror"`：完整包提前校验哈希/大小/行数/路径安全/`quick_check`/核心表/schema 与全部归档；旧 schema 只在暂存副本迁移到当前版本，高于当前版本拒绝。导入前备份当前主库与归档；随后在当前连接**单事务**复制全部表（列集合须一致，外键检查、行数、`sqlite_sequence` 同步）并替换活跃归档目录与 `mirror-state.json`，失败全部回滚；成功后不重启、不换库文件。不要改成文件级热替换或只清表不换归档。
+- 镜像模式不运行自动归档、不上报；导入是整库替换，不做跨供应商/同 PID+DID 合并。`MirrorSnapshotMeta.summary` 取迁移后实际入库统计，`incoming.summary` 取来源包原始统计；`schemaVersion/mainSha256/mainBytes` 记录来源清单值。
+- 覆盖测试：`data-link-config` 9、`tar-gzip` 7、`data-upload` 18、`mirror-import` 15、`mirror-routes` 7、`auth-mode` 14；测试只用临时目录与合成数据，绝不读取真实 `data/`。
+
 ## 6. API 与兼容
 
-- **只有冻结设备接口与 `/healthz` 保留兼容承诺**；管理端只有当前一套接口。清单/参数/响应见 [docs/api.md](../docs/api.md)；`server/app.ts` 与 `record-routes.ts` 中的当前路由均受同一登录 hook 保护。**已移除的 `/api/admin/*` 旧路径无路由**：已登录访问 → 404 `{success:false,message:'接口不存在'}`；未登录访问 → 仍先被全局 `/api/admin/*` preHandler 拦截返回 **401**（不是 404，也不会返回旧 payload）。
+- **常规模式下只有冻结设备接口与 `/healthz` 保留兼容承诺**；显式镜像模式不注册设备/ADB/Telnet/PID 分发/计数启停路由，`DistributionService` 服务层也拒绝分配（冻结规则的显式例外；冻结基线中 `distribution-service.ts` 哈希已同步更新，其他片段/依赖不变）。管理端只有当前一套接口；清单/参数/响应见 [docs/api.md](../docs/api.md)；`server/app.ts`、`record-routes.ts` 与 `data-link-routes.ts` 中的当前路由均在登录 hook 保护范围内。**已移除的 `/api/admin/*` 旧路径无路由**：已登录访问 → 404 `{success:false,message:'接口不存在'}`；未登录访问 → 仍先被全局 `/api/admin/*` preHandler 拦截返回 **401**（不是 404，也不会返回旧 payload）。
 - **v2.1.0 已移除**：9 条旧管理端路径（`/allocations`、`/logs`、`/log-archives`、`/pids/remarks/export`、`/import/preview`、`/import`、`/export/template|assigned|logs`）、`page_size`、单数 `action`、导入 snake_case 字段、前端旧后端 404 回退。不得以兼容名义加回；替代路径与新约定见 [docs/api.md](../docs/api.md) §1/§6.5。
 - 导入只走 `POST /api/admin/imports/preview` 与 `POST /api/admin/imports`，字段只认 camelCase：`sourceBatch/defaultPid/environment/runKey/batchKey/fileName`（`fileName` 缺省/空白回退上传文件名；snake_case 静默忽略，不报 400）；`preview` 只读 `sourceBatch/defaultPid/environment`，不读取 `batchKey/runKey`。
 - 导入环境规则集中在 `shared/import-environment.ts`：`environment` 缺省/空为 `prod`（正式环境，PID 不变），`test` 追加 `_test`，`dev` 追加 `_dev`（也接受中文标签；非法值 400 且不建批次）。后缀在 `ExcelService.parse` 对文件 `pid` 与 `defaultPid` 统一生效并重新做 `normalizePid`（≤100 字符），所以 `preview` 去重、`import_batch_rows.pid` 与 `auth_codes.pid` 都必须使用最终 PID；`preview` 响应回显 `environment`。页面切换环境会使旧预览失效并自动重新检查。

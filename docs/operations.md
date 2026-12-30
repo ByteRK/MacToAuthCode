@@ -1,8 +1,8 @@
 # 运维与部署
 
-> **文档定位**：当前版本（`2.2.0`）的配置、启动/停止、数据目录、迁移与恢复、日志、独立打包与发布（含发行包随附的最终用户部署指引）、故障排查；面向“把服务稳定跑起来并安全升级”。
+> **文档定位**：当前版本（`2.3.0`）的配置、启动/停止、数据目录、迁移与恢复、日志、独立打包与发布（含发行包随附的最终用户部署指引）、故障排查；面向“把服务稳定跑起来并安全升级”。
 > **适用读者**：部署/运维管理员、发版负责人、需要排查运行问题的维护者与 AI 代理。
-> **最后更新**：2026-12-28（v2.2.0）。命令与行为以 `package.json`、`server/config.ts`、`server/db/cli.ts`、`tools/build-standalone.mjs` 与 `.github/workflows/build-on-tag.yml` 为准；最终用户部署见 [deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)，历史验收证据见 [page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md)。
+> **最后更新**：2026-12-30（v2.3.0，新增数据上报与镜像模式）。命令与行为以 `package.json`、`server/config.ts`、`server/db/cli.ts`、`tools/build-standalone.mjs` 与 `.github/workflows/build-on-tag.yml` 为准；最终用户部署见 [deploy/DEPLOYMENT.md](../deploy/DEPLOYMENT.md)，历史验收证据见 [page-redesign/04-使用测试报告.md](page-redesign/04-使用测试报告.md)。
 
 ## 1. 部署形态与前置条件
 
@@ -11,9 +11,9 @@
 | Node.js | `>= 22.5.0`（`package.json#engines`；验收环境 22.20.0）。使用内置 `node:sqlite`，启动/运行时出现 SQLite experimental warning 属正常 |
 | 包管理 | Yarn 1.22.22（`packageManager: yarn@1.22.22`）；不要用 npm/pnpm，不要提交 `package-lock.json` |
 | 操作系统 | Windows、Linux、macOS；独立发行包必须在**目标操作系统**上分别构建（CI 三平台矩阵） |
-| 网络 | 仅 HTTP，面向可信局域网；设备与管理后台共用监听端口；管理后台**没有 HTTPS** |
-| 实例 | 单进程、单实例；不要多个进程共享同一 `dataDir`；恢复备份前必须停止服务 |
-| 磁盘 | `dataDir` 可写；需为数据库、WAL、`backups/`、`audit-archives/` 留空间；审计归档按月增长 |
+| 网络 | 本地仅 HTTP，面向可信局域网；设备与管理后台共用监听端口；常规模式向 Casdon 上报数据时应经 HTTPS 反向代理或受控私网；管理后台本身**没有 HTTPS** |
+| 实例 | 单进程、单实例；不要多个进程共享同一 `dataDir`；恢复备份前必须停止服务；镜像模式应使用独立 `dataDir`（推荐仅回环监听） |
+| 磁盘 | `dataDir` 可写；需为数据库、WAL、`backups/`、`audit-archives/`、`mirror-state.json`、`mirror-staging/` 与备份留空间；审计归档按月增长 |
 | 宿主机工具 | ADB 写入需 `adb` 在服务进程 `PATH` 中；Telnet 仅需网络可达；两者不需要在浏览器安装插件 |
 | 时区 | 存储始终 UTC；显示时区默认取系统时区，可用 `--timezone`/`AUTH_PLATFORM_TIMEZONE`/配置 `timezone` 指定 IANA 名称 |
 | 验证环境 | Windows 10.0.26300 + Node 22.20.0 + Yarn 1.22.22 + Chrome 159；Linux/macOS 有 CI 三平台构建配置，但本轮未实机验收（详见 `page-redesign/04` §2/§7） |
@@ -67,6 +67,10 @@ yarn package:standalone         # 输出 release/AuthCodePlatform/（脚本内�
 | `debug` | `--debug` / `--debug=<bool>` | `AUTH_PLATFORM_DEBUG` | `false`；接受 `1/true/yes/on` 与 `0/false/no/off`（不区分大小写），其他值报错 |
 | `importEnvironmentEnabled` | — | — | `false`；**仅配置文件**（布尔值或 `1/true/yes/on`、`0/false/no/off` 字符串）。默认关闭：批量导入隐藏环境选择并强制按正式环境导入（PID 不追加后缀）；显式设为 `true` 才显示测试/开发环境选项；非法值拒绝启动 |
 | `timezone` | `--timezone` | `AUTH_PLATFORM_TIMEZONE` | 系统时区；IANA 名称（如 `Asia/Shanghai`）；空串=跟随系统；非法名称拒绝启动 |
+| `deploymentMode` | — | — | `normal`（默认）或 `mirror`；仅配置文件。`mirror` 禁用授权码分发/ADB/Telnet/分发开关/计数启停，不上报、不自动归档，提供“数据快照”导入页；非法值拒绝启动 |
+| `authDataUpload.url` | — | — | 仅配置文件；可留空以彻底禁用上报。非空时必须为绝对 http/https 前缀（到 `/api/device/auth_code/auth_data/v1`，无空白/query/hash，尾部 `/` 会去掉） |
+| `authDataUpload.token` | — | — | 仅配置文件；`url` 为空时忽略（可为空）；`url` 非空时必填。来自 Casdon“数据管理 → 数据源”一次性显示的令牌；不得写入日志/状态/文档 |
+| `authDataUpload.intervalMinutes` | — | — | 仅配置文件；1–1440 整数，默认 300（5 小时）。启动后先执行一次再按周期；手动“立即上报”随时可用 |
 
 > **默认凭据只用于本地开发**：`adminUser` 默认 `admin`；登录密码与授权码操作密码在 `server/config.ts` 中都有内置默认值（见该文件 `loadConfig` 的 `adminPassword`/`operationPassword` 行）。生产部署必须通过环境变量、受限权限的配置文件或服务环境文件分别覆盖两者，且两者不相同；不要把默认值写进 README、日志或工单。登录密码只保护管理后台，操作密码用于编辑/解绑/删除授权码，二者均由服务端校验。
 >
@@ -89,6 +93,40 @@ netsh interface ipv4 show excludedportrange protocol=tcp
 - `debug` 按 CLI > 环境变量 > 配置文件的优先级取生效值，为真时启用 Fastify 全量请求日志；设备授权日志仍打印。
 - 设备授权日志含 MAC、完整载荷与授权码内容；生产终端/服务日志应按敏感数据保护，不要公开上传。
 
+### 2.5 数据联动配置（常规模式 / 镜像模式）
+
+**常规模式向 Casdon 上报**（`config.json` 片段）：
+
+```json
+{
+  "deploymentMode": "normal",
+  "authDataUpload": {
+    "url": "https://casdon.example.com/api/device/auth_code/auth_data/v1",
+    "token": "由 Casdon 数据源页生成",
+    "intervalMinutes": 300
+  }
+}
+```
+
+- `url` 缺失/null/空串时不启用上报：不建定时器、不生成临时快照、不发任何网络请求（即使配置了 token）。`url` 非空而 token 缺失、周期非法或地址格式错误时启动失败。`config.example.json` 默认留空禁用，避免误上报。
+- 运行总览显示上报状态与“立即上报”；状态接口不返回 token。一次上报先按内容变化上传归档，再上传只含 `manifest.json` 与 `main.db` 的快照包；归档不会每 5 小时整包重复传。失败只记录，不阻塞授权码业务，下一周期用最新状态重试。
+- 公网反代必须终止 TLS，允许上传路由的请求体大小与合理超时；仅需暴露 `/api/device/auth_code/auth_data/v1/*` 上传路径，管理员页面与下载使用 Casdon 自己的地址。
+
+**本地镜像模式**（独立部署、独立 `dataDir`，建议 `host: 127.0.0.1`）：
+
+```json
+{
+  "deploymentMode": "mirror",
+  "host": "127.0.0.1",
+  "port": 8080,
+  "dataDir": "./mirror-data"
+}
+```
+
+- 镜像模式即使保留 `authDataUpload` 也不会上报；不注册设备授权、ADB/Telnet、PID 分发开关、生产计数启停路由，服务层也拒绝分配；不运行自动审计归档。数据库/归档只由“数据快照”页的预览确认导入更新。
+- 导入只接受 Casdon 下载的完整 `.tar.gz` 包；先校验、暂存、预览，确认后在单事务内替换数据并替换当前归档目录，同时写入 `<dataDir>/backups/pre-mirror-import-<stamp>.db` 与 `<stamp>-archives/` 安全备份。导入无需重启，旧会话保持有效。
+- **不要把 `deploymentMode` 改回 `normal` 并复用同一数据目录对外服务**；镜像库来自供应商快照，如需恢复正常分发请使用新的部署与数据目录。
+
 ## 3. 启动、停止与健康检查
 
 - 启动顺序：加载配置 → 打开数据库并自动迁移（失败即退出）→ 注册服务/路由/归档定时器 → 端口回退监听 → 打印访问 URL。启动失败时 `main.ts` 打印错误并 `process.exit(1)`。
@@ -107,12 +145,14 @@ netsh interface ipv4 show excludedportrange protocol=tcp
 | 路径（相对 `dataDir`） | 说明 |
 |---|---|
 | `auth-platform.db` | 主数据库（SQLite，WAL 模式）；另有同名 `-wal`、`-shm` 运行时文件 |
-| `backups/` | 自动迁移前快照 `pre-migration-v{from}-{UTC时间}.db` 与恢复前安全快照 `pre-restore-{UTC时间}.db` |
+| `backups/` | 自动迁移前快照 `pre-migration-v{from}-{UTC时间}.db`、恢复前安全快照 `pre-restore-{UTC时间}.db`、镜像导入前安全快照 `pre-mirror-import-{UTC时间}.db` 及归档目录备份 `pre-mirror-import-{UTC时间}-archives/` |
 | `migration.log` | 迁移/恢复追加日志（`[ISO UTC] INFO/ERROR ...`），也记录恢复操作 |
 | `audit-archives/audit-YYYY-MM.db`（`-wal`/`-shm`） | 超过 90 天的审计日志按月归档库；只读查询，归档文件不要手工修改 |
+| `auth-data-upload-state.json` | 常规模式上报状态（最近尝试/成功/错误、最近快照 ID、已上传归档哈希/大小/行数）；原子写，不含令牌 |
+| `mirror-state.json` / `mirror-staging/` | 镜像模式当前快照与最近 30 次导入历史；待确认的快照预览暂存（默认 30 分钟过期）。仅镜像导入会替换这些内容 |
 | 配置/备份/日志 | `config.json` 默认在可执行文件/`cwd` 旁，不在 `data/` 内；`data/` 已被 `.gitignore` 忽略 |
 
-**业务备份不是自动的**：程序只在“已有库需要迁移”和 `restore` 前生成一致性快照，**没有定时备份任务**。生产请定期做停服冷备（同时保存 `auth-platform.db` 与 `-wal`/`-shm`）或使用 SQLite 在线备份/`VACUUM INTO` 生成一致性单文件快照并异地保存；不要在服务运行时只复制主库文件而丢弃 WAL。备份含有授权码、MAC 与审计数据，应按敏感文件保护。
+**业务备份不是自动的**：程序只在“已有库需要迁移”、`restore` 前与镜像导入前生成一致性快照，**没有定时备份任务**。生产请定期做停服冷备（同时保存 `auth-platform.db` 与 `-wal`/`-shm`）或使用 SQLite 在线备份/`VACUUM INTO` 生成一致性单文件快照并异地保存；不要在服务运行时只复制主库文件而丢弃 WAL。完整备份还应包含 `audit-archives/`、`mirror-state.json` 与镜像相关的备份目录。备份含有授权码、MAC 与审计数据，应按敏感文件保护。
 
 ### 4.2 自动迁移与手动迁移
 
@@ -185,13 +225,13 @@ yarn db:status --data-dir <dataDir>
 
 ### 6.1 版本与标签
 
-- 版本只在 `package.json#version` 维护（当前 `2.2.0`，tag `v2.2.0`）；`vite.config.ts` 构建时把版本注入 `__APP_VERSION__`（另有 `__BUILD_TIME__`），显示在运行总览页脚。**改版本后必须重新构建 Web**，否则页脚仍是旧值；当前 2.2.0 的 `dist/` 已重建。
-- 标签名必须与版本一致（当前 `2.2.0` ↔ `v2.2.0`；历史 `2.1.0` ↔ `v2.1.0`、`2.0.4` ↔ `v2.0.4`）。工作流本身**不校验**二者是否一致，发布前人工核对。`v2.2.0` 为非破坏性功能版本（登录“记住账号和密码”、可配置的导入环境 PID 后缀）。`v2.1.0` 含管理端旧接口/别名/回退移除的**破坏性接口变更**，旧脚本迁移需指向 [api.md §1](api.md#1-总览与约定) 与 [§6.5](api.md#65-已移除的旧管理端接口一律-404)。
+- 页面版本号来自 `package.json#version`（当前 `2.3.0`，tag `v2.3.0`），`vite.config.ts` 构建时注入 `__APP_VERSION__`；服务端快照清单的 `appVersion` 来自 `server/version.ts` 的 `APP_VERSION`，必须同步更新（测试会校验与 `package.json` 一致）。**改版本后必须重新构建 Web 与服务端**，否则页脚/快照版本仍是旧值；当前 `dist/` 已重建。
+- 标签名必须与 `package.json` 版本一致（当前 `2.3.0` ↔ `v2.3.0`；历史 `2.2.0` ↔ `v2.2.0`、`2.1.0` ↔ `v2.1.0`、`2.0.4` ↔ `v2.0.4`）。工作流本身**不校验**二者是否一致，发布前人工核对。`v2.3.0` 新增数据上报、归档同步、本地镜像模式与数据快照导入；`v2.2.0` 为登录“记住账号和密码”与可配置的导入环境 PID 后缀；`v2.1.0` 含管理端旧接口/别名/回退移除的**破坏性接口变更**，旧脚本迁移需指向 [api.md §1](api.md#1-总览与约定) 与 [§6.5](api.md#65-已移除的旧管理端接口一律-404)。
 
 ### 6.2 自动构建与发布（`.github/workflows/build-on-tag.yml`）
 
 - 触发：推送**任意 tag**（`on.push.tags: ["*"]`）；`permissions: contents: write`。
-- 构建矩阵：`windows-2025`（windows-x64，zip）、`ubuntu-latest`（linux-x64，tar.gz）、`macos-15-intel`（macos-x64，tar.gz）；Node 22 + Yarn 缓存；`yarn install --frozen-lockfile` → `yarn test`（CI 干净克隆无 `data/`：98 passed + 2 skipped；本地含 `data/`：20 文件 / 100 用例）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 必须存在且 ≥1,000 字节）→ 归档为 `AuthCodePlatform-<tag>-<artifact>.(zip|tar.gz)` → 上传 workflow artifact。**macOS 为何用 Intel runner**：GitHub 托管 `macos-latest`/arm64 runner 容量紧张，排队 15 分钟未启动会被取消（2026-12 实测连续 3 次）；因此选用支持到 2027-08 的 `macos-15-intel` 构建 macOS x64 包，Apple Silicon 通过 Rosetta 2 运行。不要改回 `macos-latest` 除非确认 arm64 容量恢复且需要原生包。
+- 构建矩阵：`windows-2025`（windows-x64，zip）、`ubuntu-latest`（linux-x64，tar.gz）、`macos-15-intel`（macos-x64，tar.gz）；Node 22 + Yarn 缓存；`yarn install --frozen-lockfile` → `yarn test`（CI 干净克隆无 `data/`：预计 169 passed + 2 skipped；本地含 `data/`：26 文件 / 171 用例）→ `yarn package:standalone` → **`Verify Deployment Guide In Package`**（`release/AuthCodePlatform/DEPLOYMENT.md` 必须存在且 ≥1,000 字节）→ 归档为 `AuthCodePlatform-<tag>-<artifact>.(zip|tar.gz)` → 上传 workflow artifact。**macOS 为何用 Intel runner**：GitHub 托管 `macos-latest`/arm64 runner 容量紧张，排队 15 分钟未启动会被取消（2026-12 实测连续 3 次）；因此选用支持到 2027-08 的 `macos-15-intel` 构建 macOS x64 包，Apple Silicon 通过 Rosetta 2 运行。不要改回 `macos-latest` 除非确认 arm64 容量恢复且需要原生包。
 - `release` job 下载全部 artifact，用 `gh release create` 或 `gh release upload --clobber` 创建/更新 Release 并附带资产。
 - 标签发布前提：`package.json` 版本已更新并提交、全量测试通过、仓库处于可构建状态；构建是 `yarn test`（不含 E2E）加独立打包。`v1.1.x` 及更早标签属于重构前历史序列。
 
@@ -222,12 +262,21 @@ yarn db:status --data-dir <dataDir>
 | 归档加载失败/提示归档不存在 | `archive` 文件名不合法或不在 `audit-archives/` | 仅接受 `audit-YYYY-MM.db`；通过 `/api/admin/records/log-archives` 或操作记录页范围下拉选择 |
 | 发行包缺少 `DEPLOYMENT.md` / tag 构建在 Verify 步骤失败 | 打包未复制部署指引或文件过小（<1,000 字节） | 确认 `deploy/DEPLOYMENT.md` 存在且非空、`tools/build-standalone.mjs` 复制到 `release/AuthCodePlatform/DEPLOYMENT.md`；重新 `yarn package:standalone` 后核对包根目录 |
 | 审计归档失败提示 | 归档库写失败/磁盘/权限 | 看日志错误；主库数据未被删除；修复后重启触发检查 |
+| 启动提示 `配置项 deploymentMode 必须是 normal 或 mirror` | 配置值拼写错误/非字符串 | 改为 `normal` 或 `mirror`；镜像模式使用独立 `dataDir` |
+| 启动提示 `authDataUpload.token 不能为空` / `intervalMinutes` 错误 | 配了 `url` 但 token 缺失，或周期不在 1–1440 | 在 Casdon 数据源页重新生成令牌后填配置；周期改为合法整数；只禁用上报就把 `url` 留空 |
+| 运行总览显示“未配置数据上报”/“数据陈旧” | `authDataUpload.url` 为空、令牌/反代错误、服务器网络不可达，或超过两个周期加宽限未收到新快照 | 核对配置、反代 HTTPS/大小/超时、Casdon 数据源状态；在运行总览点“立即上报”查看 `lastError`；中心侧“数据陈旧”阈值约为 `2 × intervalMinutes + 60 分钟` |
+| 数据上报返回 422“引用的归档尚未上传” | Casdon 端归档资产缺失/数据被重置；本地上报状态仍认为已上传 | 上报服务会自动清空已上传归档记录并重传全部归档后重试一次；若仍失败，检查网络/归档文件可读性，下一周期继续重试 |
+| “数据快照”页不存在/重定向回首页 | 当前是常规模式（不是镜像模式）或登录会话未准备好 | 仅 `deploymentMode: "mirror"` 显示 `/snapshots`；确认配置后重启服务并重新登录 |
+| 镜像导入提示表单结构不一致/版本过高 | 快照来自不同 schema 结构，或高于本程序 `LATEST_SCHEMA_VERSION` | 升级 MacToAuthCode 或用 `normal` 模式同版本导出的快照；不要在旧程序上改库结构 |
+| 镜像导入失败/中断 | 备份空间不足、暂存被篡改、外键/行数校验失败等 | 查看返回错误与 `backups/pre-mirror-import-*`；当前活跃数据/归档/状态会回滚，重新下载完整包并预览后重试 |
 
 ## 8. 安全清单（部署/变更后核对）
 
 - [ ] 已覆盖 `adminPassword` 与 `operationPassword`，两者不同且非默认值；未在 README、日志、工单中泄露默认值。
 - [ ] `debug` 关闭；设备授权日志、服务日志、`migration.log` 与备份受控访问（含授权码/MAC）。
 - [ ] 仅监听可信网卡或由防火墙限制来源；对外只有 HTTP；不在不可信网络暴露管理后台。
+- [ ] 常规模式上报已配置 HTTPS，只有 `authDataUpload.token` 被按要求限制在配置文件中；日志/状态/页面未泄露令牌。
+- [ ] 镜像模式使用独立数据目录；已确认不把镜像数据目录切回常规模式对外服务；如需局域网访问已配置认证/受控访问。
 - [ ] 数据目录/配置/备份权限最小化，服务以专用低权限账号运行。
 - [ ] 已停服做一次恢复演练（使用备份副本，不直接拿生产库试验）；保留 `pre-migration` 备份直至新版本稳定。
 - [ ] 发版前核对 `package.json` 版本与 tag、重新构建 Web、重新执行 `package:standalone` 并冒烟。

@@ -174,7 +174,31 @@ Excel ─▶ import_batches / import_batch_runs / import_batch_rows ─▶ auth_
 4. **记录/导入变更**：`shared/record-config.ts` 与 `RecordService`/仓储/导出字段需同步；新动作进 `AUDIT_ACTIONS`；不要重新逐条写 `imported` 审计；归档只读、新结构只影响未来归档。
 5. **文档**：更新本文件、[api.md](api.md)、`page-redesign` 仅在需要补记历史时追加；`.agents/backend-data.md` 同步规则；迁移前备份与恢复步骤见 [operations.md](operations.md)；旧接口/旧别名/404 回退不得恢复。
 
-## 10. 相关文档与代码入口
+## 10. 数据联动与本地镜像
+
+> 数据联动不新增/修改 v1–v3 的 SQLite 表结构；所有新增元数据在文件系统中，主库仍保持 schema v3。部署模式与上报配置见 [operations.md](operations.md)，接口见 [api.md](api.md) §6.7。
+
+### 10.1 快照与归档
+
+- 常规模式每次上报使用 `VACUUM INTO` 生成一致单文件快照（包含 WAL 已提交页），绝不直接复制运行中的主库或归档文件。主库快照只包含主库 10 张表；归档文件单独以内容版本上传，清单中的 `archiveSet` 固定引用当时版本，后续归档追加不会改变旧快照。
+- 月度归档库由 `AuditArchiveService.archive()` 在启动/每 24h 触发：同一月份文件会随每天日志跨过 90 天阈值而继续追加，且自身使用 WAL。因此“归档变化”按 `VACUUM INTO` 后的数据库内容哈希判断，不是只看是否新增文件。一次上报最多同步每个变化归档一次；未变化归档不发网络请求。
+- 本地上报状态在 `<dataDir>/auth-data-upload-state.json`（原子写，仅含最近时间、最近错误/快照 ID 与已上传归档的 `sha256/bytes/rows`，不含令牌）。服务端按“数据源 + 归档哈希”去重；若快照上传返回 422（引用归档缺失），上报服务清空已上传归档记录、重传全部当前归档并重试快照一次。不保存离线历史队列。
+
+### 10.2 镜像导入的数据语义
+
+- 仅 `deploymentMode: "mirror"` 可用。镜像完整包包含 `manifest.json`、`main.db` 与清单引用的全部 `archives/audit-YYYY-MM.db`。预览校验所有文件哈希/大小/行数、路径安全、`quick_check`、主库核心表与 schema；旧 schema 只在暂存副本经现有迁移链升级到当前版本后导入，来源版本更高的包拒绝。
+- 实际导入前自动安全备份：当前主库 `VACUUM INTO` 到 `<dataDir>/backups/pre-mirror-import-<stamp>.db`；当前 `audit-archives/` 完整复制到 `<dataDir>/backups/pre-mirror-import-<stamp>-archives/`。备份失败即中止，当前数据不变。
+- 数据替换在同一 SQLite 连接的单个事务内进行：暂存库已与当前库表/列集合一致；关闭外键检查、删除当前所有表数据、逐表复制（含迁移台账等实际全部表与 `sqlite_sequence`），核对每表行数与 `PRAGMA foreign_key_check` 后提交。任一步失败回滚，旧归档目录与 `mirror-state.json` 同步恢复。成功后外键检查重新开启，导入不重启服务、不替换运行中的数据库文件。
+- 活跃归档目录只保留当前快照的归档（`VACUUM INTO` 规范化后的干净单文件，不含旧文件或 `-wal/-shm`）；旧归档只存在于安全备份。镜像模式不启动自动归档定时器，避免本地数据漂移。
+- 本地导入状态/历史保存在 `<dataDir>/mirror-state.json`：`{current, history}`；`history` 按导入时间倒序、包含当前快照，最多 30 条。`MirrorSnapshotMeta` 的 `schemaVersion/mainSha256/mainBytes` 记录来源清单值，`summary` 按实际入库（迁移后）状态计算；`incoming.summary` 则按原始包内容计算（旧 schema 无 `import_batches` 时为 0）。
+- 预览暂存在 `<dataDir>/mirror-staging/<previewId>/`（默认 30 分钟过期，过期/成功后清理）；所有替换校验都在暂存与备份完成后才进入提交窗口。镜像中是整库替换，不是按 PID/DID 或供应商合并。
+
+### 10.3 测试与边界
+
+- SQLite 主库 schema 不变；不新增迁移版本。`tests/data-upload.test.ts`（18 项）、`tests/tar-gzip.test.ts`（7 项）、`tests/data-link-config.test.ts`（9 项）、`tests/mirror-import.test.ts`（15 项）、`tests/mirror-routes.test.ts`（7 项）与 `tests/auth-mode.test.ts`（14 项）用临时目录与合成数据库覆盖，不触碰真实 `data/`。
+- 镜像模式只支持单进程、单数据目录；不要在正常模式与镜像模式之间复用同一 `dataDir`，也不要把真实供应商数据目录作为镜像目录。
+
+## 11. 相关文档与代码入口
 
 | 主题 | 入口 |
 |---|---|

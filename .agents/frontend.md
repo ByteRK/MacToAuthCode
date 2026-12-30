@@ -8,7 +8,7 @@
 - 视觉语言：apple-design 指导的 **Porcelain & Pine**（暖灰画布、瓷白表面、松墨主色、低饱和语义色）；支持系统暗色与 `prefers-reduced-motion`；桌面固定 244px 侧栏，≤1024px 收为顶栏 + 离屏抽屉，≤768px 记录切换为卡片。
 - **所有样式只在 `web/styles/`**：
   - `tokens.css`：Design Tokens，唯一原始视觉值来源（颜色、字号、间距、圆角、阴影、动效、z-index…）。
-  - `base.css`：reset、全局排版/焦点、工具类；`components.css`：共享组件与壳；`element.css`：Element Plus 变量映射与内部控制/图标桥接；`fontawesome.css`：本地 FA 子集；`pages-common/workbench/writers/records.css`：页面布局与领域样式；`index.css` 汇总入口。
+  - `base.css`：reset、全局排版/焦点、工具类；`components.css`：共享组件与壳；`element.css`：Element Plus 变量映射与内部控制/图标桥接；`fontawesome.css`：本地 FA 子集；`pages-*.css`（含 `pages-snapshots.css`：数据快照页、数据上报卡与镜像徽标）：页面布局与领域样式；`index.css` 汇总入口。
   - **页面与组件禁止 `<style>` / `<style scoped>`**；禁止散落 hex/rgb/hsl 与随意字号（直接用 token 或 `color-mix()` 派生）；禁止静态内联视觉样式；禁止恢复旧 `web/styles/design-system.css`。
 - 改颜色/字号/间距/圆角前先读 `tokens.css`；新值必须同时考虑浅色/深色、对比度、`prefers-contrast: more` 与 reduced-motion。改 token 或共享组件后必须更新规范/测试并按需复跑视觉。
 - 新页面样式按领域追加到对应 `pages-*.css`；页面顶层沿用 `PageHeader → ContentCard → StatePanel / RecordTable / AppPagination` 结构；不要复制一套卡片/表格/按钮。
@@ -30,14 +30,14 @@
 
 ## 4. 数据访问与状态
 
-- 视图**禁止直接 `fetch` / 拼 `/api/...` 字符串**；统一调用 `web/api/*` 领域适配器（`authApi/dashboardApi/pidsApi/codesApi/countersApi/importApi/recordsApi/hardwareApi/exportsApi`）。
+- 视图**禁止直接 `fetch` / 拼 `/api/...` 字符串**；统一调用 `web/api/*` 领域适配器（`authApi/dashboardApi/pidsApi/codesApi/countersApi/importApi/recordsApi/hardwareApi/exportsApi/dataUploadApi/mirrorApi`）。`mirrorApi.preview` 必须以 Blob/File body + `Content-Type: application/gzip` 发送 `.tar.gz`，不能手工改 multipart。
 - `client.ts` 归一错误为 `ApiError`（`status`、`code`、`message`、`details`）；字符串 JSON body 自动带 `Content-Type: application/json`（不要破坏）；非 FormData/URLSearchParams/Blob 之外的下载与 401 逻辑集中处理。
 - 401（除 login/session/logout 外受保护请求）→ 全局 `auth:expired` → 清会话、Toast「登录已失效，请重新登录」、`/login?redirect=当前页`；重登回原页。登录失败只做 inline `role=alert`，不弹全局 Toast。
 - 登录页“记住账号和密码”：仅在用户显式勾选且登录成功后，把管理员账号和密码写入当前浏览器 `localStorage`（键 `auth-platform:remembered-login`），下次进入登录页自动填入并回显勾选；登录失败不写入，取消勾选立即清除。实现集中在 `web/utils/rememberedLogin.ts`，禁止把凭据写入 Cookie、URL、日志或其它表单；操作密码仍不得预填。该本地便利选项已在登录页提示“公用设备请勿勾选”，守卫为 `tests/remembered-login.test.ts`、E2E `AUTH-09` 与 `A11Y-02`。
-- 会话与权限：`stores/session.ts`、`router.ts` 守卫、`navigation.ts` 权限过滤；登录后跳转只允许站内路径（`utils/authRedirect.ts` 校验，拒绝 `//`、`/\`、登录循环；sessionStorage 记住被拦截的站内深链，登录成功/退出时清除）。
+- 会话与权限：`stores/session.ts` 缓存 `deploymentMode/distributionEnabled`（登录/会话接口下发，旧 payload 缺失按 `normal/true` 回退）；`router.ts` 的 `meta.modes` 守卫与 `navigation.ts` 的 `modes`/`allowsDeploymentMode` 过滤；`/snapshots` 仅镜像模式，`/adb-writer`、`/telnet-writer` 仅常规模式，直接访问不匹配时重定向 `/`。登录后跳转只允许站内路径（`utils/authRedirect.ts` 校验，拒绝 `//`、`/\`、登录循环；sessionStorage 记住被拦截的站内深链，登录成功/退出时清除）。
 - 视图禁止 `ElMessage` / `ElMessageBox` / 原生 `confirm/alert`；统一使用 `useToast`、`ConfirmDialog`、`AppDialog`、`AppDrawer`。
 - **没有旧后端 404 回退（v2.1.0 起）**：`recordsApi` / `importApi` 直接请求当前路径，404 按普通 `ApiError` 走错误态；核心列表不再回退 `/api/admin/allocations`、`/logs`、`/export/*`，`schema()` 不再 404 回退本地配置，`listBatches` 不再 404 返回空列表，`importApi.commit` 不再为旧后端补默认字段，`legacyLogToRecord` 已删除。
-- **当前路径约定**：记录 `/api/admin/records/{allocations,allocations/facets,logs,log-archives,logs/archive-import-rows}`；批次 `/api/admin/import-batches*`；导入 `/api/admin/imports/preview`、`/imports`、`/imports/template`；导出 `/api/admin/exports/{allocations,assigned,pid-remarks,logs}`；其余沿用 `/pids*`、`/codes*`、`/production-counters*`、`/adb/*`、`/telnet/*`。旧 `/api/admin/allocations`、`/logs`、`/log-archives`、`/pids/remarks/export`、`/import*`、`/export/*` 已移除（404），不要在适配器或页面里加回；查询只传 `pageSize`/`actions`，不要传已移除的 `page_size`/单数 `action`，导入字段只传 camelCase。
+- **当前路径约定**：记录 `/api/admin/records/{allocations,allocations/facets,logs,log-archives,logs/archive-import-rows}`；批次 `/api/admin/import-batches*`；导入 `/api/admin/imports/preview`、`/imports`、`/imports/template`；导出 `/api/admin/exports/{allocations,assigned,pid-remarks,logs}`；数据联动 `/api/admin/data-upload/{status,run}`、`/api/admin/mirror/{status,preview,import}`；其余沿用 `/pids*`、`/codes*`、`/production-counters*`、`/adb/*`、`/telnet/*`。旧 `/api/admin/allocations`、`/logs`、`/log-archives`、`/pids/remarks/export`、`/import*`、`/export/*` 已移除（404），不要在适配器或页面里加回；查询只传 `pageSize`/`actions`，不要传已移除的 `page_size`/单数 `action`，导入字段只传 camelCase。
 - 页面渲染元数据以随包 `shared/record-config.ts` 为初始值，`GET /api/admin/record-schema` 成功后替换；schema 请求失败时保留随包元数据（同一份共享配置，不是旧后端兼容回退）。其他数据请求失败显示错误/重试（例如最近批次失败显示错误，不再回退空列表）。
 
 ## 5. 页面状态、列表与交互约定
@@ -59,6 +59,7 @@
 - 表单必须有 `<label for>` 或 `aria-label`；错误用 `role="alert"` + `aria-invalid` + `aria-describedby`；空态/错误/加载/成功反馈不能只靠颜色。
 - 焦点可见（`:focus-visible` 2px ring + 偏移）；skip-link 首 Tab 可见并可跳 `#main-content`；弹层焦点陷阱/关闭归还；键盘可达：Tab 顺序、Enter/Esc、`/` 聚焦当前页搜索框（输入框/可编辑元素内不劫持；抽屉/弹窗/移动导航打开不劫持）。
 - 最近批次卡等“整个按钮内含丰富可见文本”的控件**不要再加不一致的 `aria-label`**（会触发 axe `label-content-name-mismatch`）；需要说明时让可见文本完整，或把补充词放进可见/sr-only 内容使可访问名称包含全部可见文字。
+- 镜像模式界面：侧栏/移动顶栏显示“镜像模式”标记，隐藏 ADB/Telnet、上报区、设备接入卡与分发按钮；`SnapshotsView` 必须保留“预览 → 确认（含将清除本地全部数据的明确警告）→ 导入”两步，成功后刷新 `current/history`，历史含当前并标“当前”；不提供 URL/token 编辑，不显示令牌。常规总览“数据上报”卡只通过适配器读取状态/触发立即上报，不改配置。
 - 日期时间只能经 `web/utils/time.ts`（`formatDateTime*` / `formatDate` / `formatTimeOfDay`）转换；UTC+8 显示由服务端时区下发，不得模板直出后端 UTC。
 
 ## 7. 前端验证与测试
@@ -72,6 +73,6 @@ node scripts/verify-form-alignment.mjs
 node tests/e2e/run.mjs --suite=full --port=18081    # 先设置 QA_LEGACY_DATA_DIR 指向只读旧基线源；见 .agents/development.md §3
 ```
 
-- 静态约束在 `tests/design-system.test.ts`（5 项）：无 Lucide/其他图标包、APP_ICONS 均在本地子集、无 `<style>`/内联静态样式、样式文件齐全、视图无原始 `/api/`/fetch/ElMessage、`/` 遮罩守卫、skip-link/inert/aria-current、表单对齐。
+- 静态约束在 `tests/design-system.test.ts`（6 项）：无 Lucide/其他图标包、APP_ICONS 均在本地子集、无 `<style>`/内联静态样式、样式文件齐全且新样式表无原始色值、视图无原始 `/api/`/fetch/ElMessage、`/` 遮罩守卫、skip-link/inert/aria-current、表单对齐、快照页约束；`tests/auth-mode.test.ts`（14 项）覆盖模式会话/路由/导航/适配器。新增页面/弹窗已用真实 Chrome 冒烟与 axe（`.qa/tmp/` 结果，不提交）。
 - 真实浏览器 E2E 覆盖布局/断点、键盘/axe、主题、表单状态、异常等；测试代码在 `tests/e2e/`，隔离依赖/临时现场在 `.qa/`（忽略），产物在 `artifacts/`（忽略）。详细运行与基线陷阱见 [development.md](development.md)、[pitfalls.md](pitfalls.md)。
 - 设计规范与视觉变更：同步 `docs/page-redesign/02-design-system.md`（它是历史快照，重要补丁可追加复审记录）与当前 `.agents/frontend.md`/测试；不要把规范细节搬回 README。

@@ -14,7 +14,7 @@
     "files": [
       {
         "path": "server/services/distribution-service.ts",
-        "sha256": "c492f290425c00e58f753a40aa5215b793607ba98f9c65ed5e79ccd00853c9cf"
+        "sha256": "045048ee69686d01cbcc7f0e9f159e9f59e7450168ebd2557e9fe4957a3badf3"
       },
       {
         "path": "server/domain/normalize.ts",

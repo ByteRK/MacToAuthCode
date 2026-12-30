@@ -108,7 +108,7 @@ describe('records API — allocations, facets, schema and session', () => {
         expect(response.json()).toEqual({ success: false, message: '未登录或登录已失效' })
       }
       const session = await app.inject({ method: 'GET', url: '/api/admin/session', headers })
-      expect(session.json()).toEqual({ success: true, data: { username: 'admin', permissions: ['*'], importEnvironmentEnabled: true } })
+      expect(session.json()).toEqual({ success: true, data: { username: 'admin', permissions: ['*'], importEnvironmentEnabled: true, deploymentMode: 'normal', distributionEnabled: true } })
 
       const schema = await app.inject({ method: 'GET', url: '/api/admin/record-schema', headers })
       expect(schema.statusCode).toBe(200)

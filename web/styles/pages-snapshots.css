@@ -1,0 +1,324 @@
+/* Data snapshots page (mirror mode) and the normal-mode data upload status card. */
+
+/* -------------------------------------------------------------------------- */
+/* Data snapshots                                                             */
+/* -------------------------------------------------------------------------- */
+
+.snapshots-page {
+  display: grid;
+  gap: var(--page-gap);
+  min-width: 0;
+}
+
+.snapshots-page > .page-header {
+  margin-bottom: 2px;
+}
+
+.snapshots-card {
+  min-width: 0;
+}
+
+.snapshots-banner {
+  align-items: center;
+}
+
+.snapshots-card .state-panel {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.snapshot-stats {
+  margin-bottom: var(--space-4);
+}
+
+.snapshot-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  margin: 0;
+}
+
+.snapshot-fact {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-secondary);
+}
+
+.snapshot-fact--wide {
+  grid-column: 1 / -1;
+}
+
+.snapshot-fact dt {
+  color: var(--ink-tertiary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  line-height: 1.4;
+}
+
+.snapshot-fact dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.snapshot-hash {
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+.snapshots-import__body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.snapshots-import__error {
+  margin: 0;
+}
+
+.snapshots-import__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.snapshots-table {
+  width: 100%;
+}
+
+.snapshots-table .cell {
+  padding: 0 8px;
+}
+
+.snapshots-table th.el-table__cell:first-child .cell,
+.snapshots-table td.el-table__cell:first-child .cell {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.snapshot-id-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.snapshot-id {
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.snapshot-version {
+  color: var(--ink-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.snapshot-counts {
+  color: var(--ink-secondary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.snapshot-num {
+  color: var(--ink-secondary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+/* Preview confirmation dialog */
+.snapshot-preview {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.snapshot-preview__warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+}
+
+.snapshot-preview__warning .app-icon {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.snapshot-preview__warnings {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 9px 12px 9px 28px;
+  border: 1px solid color-mix(in srgb, var(--warning) 24%, var(--line));
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  list-style: disc;
+}
+
+.snapshot-preview__section {
+  display: grid;
+  gap: 8px;
+}
+
+.snapshot-preview__heading {
+  color: var(--ink-tertiary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+}
+
+.snapshot-preview .snapshot-stats {
+  margin-bottom: 0;
+}
+
+.snapshot-facts--compact {
+  gap: 8px;
+}
+
+.snapshot-preview__replace,
+.snapshot-preview__expiry {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.snapshot-preview__expiry {
+  color: var(--ink-tertiary);
+}
+
+.snapshot-preview__error {
+  margin: 0;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Overview — data upload status (normal mode)                                */
+/* -------------------------------------------------------------------------- */
+
+.overview-upload .card-body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.overview-upload__state.state-panel {
+  min-height: 0;
+  padding: 12px;
+}
+
+.overview-upload__banner {
+  align-items: center;
+}
+
+.overview-upload__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 12px;
+  margin: 0;
+}
+
+.overview-upload__fact {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-secondary);
+}
+
+.overview-upload__fact--wide {
+  grid-column: 1 / -1;
+}
+
+.overview-upload__fact dt {
+  color: var(--ink-tertiary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  line-height: 1.4;
+}
+
+.overview-upload__fact dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.overview-upload__fact.is-error {
+  border-color: color-mix(in srgb, var(--danger) 25%, var(--line));
+  background: var(--danger-soft);
+}
+
+.overview-upload__fact.is-error dd {
+  color: var(--danger-ink);
+}
+
+.overview-upload__hint {
+  margin: 0;
+  color: var(--ink-tertiary);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.overview-grid--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 760px) {
+  .snapshots-page .page-actions .page-icon-button.icon-button {
+    width: var(--control-h-lg);
+    height: var(--control-h-lg);
+  }
+
+  .snapshots-banner {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .snapshots-banner .inline-banner__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .overview-upload .card-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .overview-upload .card-head__actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 560px) {
+  .snapshot-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .snapshot-fact--wide {
+    grid-column: auto;
+  }
+
+  .snapshots-page .card-body {
+    padding: var(--space-4);
+  }
+}

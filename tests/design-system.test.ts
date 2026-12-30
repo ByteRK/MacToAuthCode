@@ -49,13 +49,15 @@ describe('design system constraints', () => {
     expect(tokens).toContain('--text-base: 14px')
     expect(tokens).toContain('prefers-color-scheme: dark')
     expect(tokens).toContain('prefers-reduced-motion: reduce')
-    for (const sheet of ['base.css', 'components.css', 'element.css', 'pages-common.css', 'pages-workbench.css', 'pages-records.css', 'pages-writers.css']) {
+    for (const sheet of ['base.css', 'components.css', 'element.css', 'pages-common.css', 'pages-workbench.css', 'pages-records.css', 'pages-writers.css', 'pages-snapshots.css']) {
       expect(statSync(join('web/styles', sheet)).size, `${sheet} should exist and not be empty`).toBeGreaterThan(40)
     }
     const indexCss = readFileSync('web/styles/index.css', 'utf8')
-    for (const sheet of ['tokens.css', 'fontawesome.css', 'base.css', 'components.css', 'element.css', 'pages-common.css', 'pages-workbench.css', 'pages-records.css', 'pages-writers.css']) {
+    for (const sheet of ['tokens.css', 'fontawesome.css', 'base.css', 'components.css', 'element.css', 'pages-common.css', 'pages-workbench.css', 'pages-records.css', 'pages-writers.css', 'pages-snapshots.css']) {
       expect(indexCss).toContain(sheet)
     }
+    const snapshotsCss = readFileSync('web/styles/pages-snapshots.css', 'utf8')
+    expect(snapshotsCss, 'pages-snapshots.css should consume tokens instead of raw colours').not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/)
   })
 
   it('isolates pages from raw transport URLs and toast/message implementations', () => {
@@ -65,10 +67,42 @@ describe('design system constraints', () => {
       expect(source, `${file} still uses ElMessage`).not.toMatch(/ElMessage(Box)?\b/)
       expect(source, `${file} still uses fetch directly`).not.toMatch(/\bfetch\s*\(/)
     }
-    const adapterFiles = ['authApi.ts', 'codesApi.ts', 'pidsApi.ts', 'importApi.ts', 'recordsApi.ts', 'countersApi.ts', 'hardwareApi.ts', 'exportsApi.ts', 'dashboardApi.ts']
+    const adapterFiles = ['authApi.ts', 'codesApi.ts', 'pidsApi.ts', 'importApi.ts', 'recordsApi.ts', 'countersApi.ts', 'hardwareApi.ts', 'exportsApi.ts', 'dashboardApi.ts', 'mirrorApi.ts', 'dataUploadApi.ts']
     for (const file of adapterFiles) {
       expect(statSync(join('web/api', file)).size, `${file} should exist`).toBeGreaterThan(100)
     }
+  })
+
+  it('keeps the snapshot and data-upload surfaces on the auth-data contract', () => {
+    const snapshotView = readFileSync('web/views/SnapshotsView.vue', 'utf8')
+    expect(snapshotView).toContain('mirrorApi.preview')
+    expect(snapshotView).toContain('mirrorApi.import')
+    expect(snapshotView).toContain("'.tar.gz,.tgz")
+    expect(snapshotView).toContain('将清除本地全部数据并替换为所选快照')
+    expect(snapshotView).toContain('AppDialog')
+    expect(snapshotView).not.toMatch(/<(?:PageHeader|ContentCard|AppDialog|ConfirmDialog)\b[^>]*\b:?description=/)
+    expect(snapshotView).not.toMatch(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/)
+
+    const mirrorApiSource = readFileSync('web/api/mirrorApi.ts', 'utf8')
+    expect(mirrorApiSource).toContain("'/api/admin/mirror/status'")
+    expect(mirrorApiSource).toContain("'/api/admin/mirror/preview'")
+    expect(mirrorApiSource).toContain("'/api/admin/mirror/import'")
+    expect(mirrorApiSource).toContain("'content-type': 'application/gzip'")
+    expect(mirrorApiSource).not.toMatch(/FormData|multipart/i)
+
+    const dataUploadSource = readFileSync('web/api/dataUploadApi.ts', 'utf8')
+    expect(dataUploadSource).toContain("'/api/admin/data-upload/status'")
+    expect(dataUploadSource).toContain("'/api/admin/data-upload/run'")
+
+    const apiIndex = readFileSync('web/api/index.ts', 'utf8')
+    expect(apiIndex).toContain("export { mirrorApi } from './mirrorApi'")
+    expect(apiIndex).toContain("export { dataUploadApi } from './dataUploadApi'")
+
+    const overview = readFileSync('web/views/OverviewView.vue', 'utf8')
+    expect(overview).toContain('dataUploadApi.status')
+    expect(overview).toContain('dataUploadApi.run')
+    expect(overview).toContain('立即上报')
+    expect(overview).toContain('失败原因')
   })
 
   it('supports keyboard search and respects open overlays', () => {

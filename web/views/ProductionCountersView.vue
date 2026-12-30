@@ -11,6 +11,7 @@ import type { PidOption, ProductionCounter } from '../api/types'
 import { useAutoRefresh } from '../composables/useAutoRefresh'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import { toast } from '../composables/useToast'
+import { session } from '../stores/session'
 import { formatDateTime } from '../utils/time'
 
 type CounterStatus = 'all' | 'active' | 'closed'
@@ -26,6 +27,7 @@ const optionsError = ref('')
 const error = ref('')
 const search = ref('')
 const statusFilter = ref<CounterStatus>('all')
+const distributionEnabled = computed(() => session.state.distributionEnabled)
 
 let alive = true
 let inFlight: Promise<void> | null = null
@@ -283,7 +285,7 @@ onBeforeUnmount(() => {
         >
           <AppIcon name="refresh" :spin="manualLoading" />
         </button>
-        <el-button type="primary" data-testid="counters-start" @click="openStart">
+        <el-button v-if="distributionEnabled" type="primary" data-testid="counters-start" @click="openStart">
           <AppIcon name="plus" size="sm" />启动计数
         </el-button>
       </template>
@@ -362,8 +364,8 @@ onBeforeUnmount(() => {
           type="empty"
           icon="counters"
           title="暂无生产计数"
-          description="启动计数后，这里会实时显示分发进度。"
-          action-label="启动计数"
+          :description="distributionEnabled ? '启动计数后，这里会实时显示分发进度。' : '镜像模式下仅保留计数任务查看。'"
+          :action-label="distributionEnabled ? '启动计数' : undefined"
           @action="openStart"
         />
         <StatePanel
@@ -433,7 +435,7 @@ onBeforeUnmount(() => {
                 </div>
               </dl>
 
-              <footer class="counter-card__actions">
+              <footer v-if="distributionEnabled" class="counter-card__actions">
                 <el-button
                   class="counter-card__cancel"
                   size="small"
@@ -513,7 +515,7 @@ onBeforeUnmount(() => {
                   <span class="numeric cell-time">{{ formatDateTime(row.startedAt) }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="104" align="right" fixed="right">
+              <el-table-column v-if="distributionEnabled" label="操作" width="104" align="right" fixed="right">
                 <template #default="{ row }">
                   <div class="record-actions">
                     <el-button

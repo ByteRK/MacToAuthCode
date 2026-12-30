@@ -1,9 +1,21 @@
 import type { ImportBatchRow, ImportBatchSummary } from '../../shared/contracts'
+import type { DataUploadResult, DataUploadStatus, DeploymentMode } from '../../shared/data-link'
+
+export type { DeploymentMode } from '../../shared/data-link'
 
 export interface SessionPayload {
   username: string
   permissions?: string[]
   importEnvironmentEnabled?: boolean
+  deploymentMode: DeploymentMode
+  distributionEnabled: boolean
+}
+
+export interface LoginPayload {
+  username: string
+  importEnvironmentEnabled?: boolean
+  deploymentMode: DeploymentMode
+  distributionEnabled: boolean
 }
 
 export interface OverviewSummary {
@@ -158,4 +170,26 @@ export interface TelnetWriteInput extends TelnetSettings {
   networkInterface: string
   targetPath: string
   template: string
+}
+
+/* -------------------------------------------------------------------------- */
+/* Auth-data link (shared with the server; see shared/data-link.ts)           */
+/* -------------------------------------------------------------------------- */
+
+export type {
+  DataUploadResult,
+  DataUploadStatus,
+  MirrorImportData,
+  MirrorIncoming,
+  MirrorPreviewData,
+  MirrorSnapshotMeta,
+  MirrorStatusData,
+  SnapshotArchive,
+  SnapshotSummary,
+} from '../../shared/data-link'
+
+/** `POST /api/admin/data-upload/run` returns the fresh status next to the run result. */
+export interface DataUploadRunResult {
+  status: DataUploadStatus
+  result: DataUploadResult
 }

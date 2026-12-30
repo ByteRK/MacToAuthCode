@@ -6,9 +6,10 @@
 
 ## 0. 30 秒概览
 
-- **产品**：授权码分发平台。管理员浏览器后台负责授权码库存、PID 备注与分发开关、生产计数、批量导入、ADB/Telnet 写入、分配与操作记录；设备按 PID + MAC 领取授权码。功能说明见 [README.md](README.md)。
+- **产品**：授权码分发平台。管理员浏览器后台负责授权码库存、PID 备注与分发开关、生产计数、批量导入、ADB/Telnet 写入、分配与操作记录；设备按 PID + MAC 领取授权码。常规模式可定时/手动向 Casdon 上报主库快照与变化的归档；`deploymentMode: "mirror"` 本地镜像模式禁用分发与上报，支持导入完整快照并在本地查看。功能说明见 [README.md](README.md)。
+- **数据联动**：`shared/data-link.ts`（包/清单/状态类型）、`server/services/tar-gzip.ts`、`snapshot-utils.ts`、`data-upload-service.ts`、`mirror-service.ts`、`server/routes/data-link-routes.ts`、`web/views/SnapshotsView.vue`、`web/styles/pages-snapshots.css`；页面 `/snapshots` 仅镜像模式可见。快照/归档包格式与 Casdon 端接口见 `casdon_service/docs/api.md` §5（两仓库只通过版本化快照包契约联动，互不 import）。
 - **技术栈**：Node.js ≥ 22.5（`node:sqlite`）+ TypeScript + Fastify 5；Vue 3 + Element Plus 2 + Vite；Yarn 1.22（`packageManager` 已锁定，不要用 npm/pnpm，不要提交 `package-lock.json`）；单管理员、HTTP、无 Electron。
-- **版本**：`package.json` = **`2.2.0`**（tag `v2.2.0`）；分支 `master`；提交、推送与标签状态以 `git` 为准。`2.2.0` 含登录“记住账号和密码”与可配置的导入环境 PID 后缀（`importEnvironmentEnabled`）；`2.1.0` 含“移除旧管理端接口/别名/回退 + 发行包携带 `DEPLOYMENT.md`”变更（见 [docs/page-redesign/README.md](docs/page-redesign/README.md) 顶部补记）。
+- **版本**：`package.json` = **`2.3.0`**（tag `v2.3.0`）；分支 `master`；提交、推送与标签状态以 `git` 为准。`2.3.0` 含数据上报、归档分离同步、本地镜像模式与数据快照导入；`2.2.0` 含登录“记住账号和密码”与可配置的导入环境 PID 后缀（`importEnvironmentEnabled`）；`2.1.0` 含“移除旧管理端接口/别名/回退 + 发行包携带 `DEPLOYMENT.md`”变更（见 [docs/page-redesign/README.md](docs/page-redesign/README.md) 顶部补记）。
 - **文档结构**：
   - [README.md](README.md)：只写**产品功能**，不放架构/命令/接口等技术细节；底部有完整文档指引（含部署指引）。
   - [docs/README.md](docs/README.md)：**当前技术文档**总览（架构、运维、数据/记录、接口、开发）。
@@ -19,9 +20,9 @@
 
 ## 1. 每次改动先守的红线
 
-1. **冻结接口不可破坏**：`POST/OPTIONS /api/device/authorize` 与 `GET /healthz` 的路径、方法、参数、响应、鉴权、错误码与时序不得改变；这是**唯一**保留兼容承诺的接口面。改后跑 `node scripts/verify-frozen-endpoints.mjs` 以及设备/契约测试。详见 [.agents/business-rules.md](.agents/business-rules.md)、[docs/api.md](docs/api.md)。
+1. **冻结接口不可破坏**：常规模式下 `POST/OPTIONS /api/device/authorize` 与 `GET /healthz` 的路径、方法、参数、响应、鉴权、错误码与时序不得改变；这是**唯一**保留兼容承诺的接口面。显式 `deploymentMode: "mirror"` 时设备接口、ADB/Telnet、PID 分发开关、生产计数任务启停路由不注册（未匹配 API 404），且 `DistributionService` 服务层拒绝分配、不上报、不自动归档；这是该冻结规则的显式例外。冻结基线 `tests/fixtures/frozen-endpoint-baseline.json` 中 `distribution-service.ts` 的哈希已随镜像守卫更新，其余片段/依赖不变；改后跑 `node scripts/verify-frozen-endpoints.mjs`、`tests/device-api.test.ts`、`tests/endpoint-contract.test.ts` 与 `tests/mirror-routes.test.ts`。详见 [docs/api.md](docs/api.md)。
 2. **管理端只有当前一套接口，旧接口不得回归**：v2.1.0 已移除 9 条旧管理端路径（`/api/admin/allocations`、`/logs`、`/log-archives`、`/pids/remarks/export`、`/import/preview`、`/import`、`/export/template|assigned|logs`）、`page_size`、单数 `action`、导入 snake_case 字段与前端旧后端 404 回退。这些路径没有路由、不会返回旧 payload：**已登录访问 → 404 `{success:false,message:'接口不存在'}`；未登录访问 → 仍先被 `/api/admin/*` 全局鉴权拦截返回 401**（`{success:false,message:'未登录或登录已失效'}`），不是 404。**不要以“兼容”为名加回旧路径、别名、回退或旧 payload**。当前路径/约定见 [docs/api.md](docs/api.md) §1/§4–§6，导入只认 camelCase（`fileName` 缺省回退上传文件名）。
-3. **数据安全**：不要删除/重置/覆盖真实 `data/`；测试只用副本并复制 `-wal`/`-shm`。已应用的 v1–v3 迁移不可修改（checksum 校验），只能新增版本；旧表只增/回填、不改写。当前真实库已是 v3 并被业务持续使用，详见 [.agents/backend-data.md](.agents/backend-data.md)。
+3. **数据安全**：不要删除/重置/覆盖真实 `data/`；测试只用副本并复制 `-wal`/`-shm`。已应用的 v1–v3 迁移不可修改（checksum 校验），只能新增版本；旧表只增/回填、不改写。当前真实库已是 v3 并被业务持续使用。镜像模式必须使用独立部署与独立 `dataDir`，不要指向真实供应商数据目录；镜像导入先自动备份到 `backups/pre-mirror-import-<stamp>.db` 与 `<stamp>-archives/`，再替换数据与归档。上报令牌只存在 `config.json`（或环境覆盖后的配置对象）中，不写状态文件/日志/接口响应；不要把真实供应商数据或令牌写入测试/文档。
 4. **前端约束**：样式只用 `web/styles/` 的 Tokens/公共类，页面与组件禁止 `<style>`/散落色值；图标只能用本地 FontAwesome 7 Pro 子集（无 Lucide/其他图标库）；视图禁止直接 `fetch`/`/api/` 与 `ElMessage(Box)`；表单 `.field-stack` 必须 flex column，多列网格 `align-items:start`，禁止回退 Grid 自动行。详见 [.agents/frontend.md](.agents/frontend.md)。
 5. **发行包与部署指引**：独立发行包根目录必须携带 `DEPLOYMENT.md`（源 `deploy/DEPLOYMENT.md`，由 `tools/build-standalone.mjs` 复制）；tag workflow 在打包前执行 `Verify Deployment Guide In Package`，缺失或 <1,000 字节即失败。改包内容、启动、服务安装、备份/升级/回滚步骤时同步该文件与 [docs/operations.md](docs/operations.md)，不要绕过校验或漏出包外。详见 [.agents/configuration.md](.agents/configuration.md)、[.agents/git-release.md](.agents/git-release.md)。
 6. **功能与文档边界**：README 只写功能；技术内容写 `docs/`；`deploy/DEPLOYMENT.md` 是最终用户部署指引；`docs/page-redesign/` 是历史快照（重要后续变更以顶部日期补记，不静默改写历史结论），当前规则写 `.agents/` 与 `docs/`。改文档结构后必须全仓检查旧 `docs/0x` 引用与旧接口路径。
@@ -43,6 +44,7 @@
 | 改前端页面 / 组件 / 样式 / 交互 | [.agents/frontend.md](.agents/frontend.md) | [.agents/pitfalls.md](.agents/pitfalls.md)、[docs/development.md](docs/development.md)、`docs/page-redesign/02-design-system.md`、对应页面与 `tests/design-system.test.ts` |
 | 做设计审查 / 改视觉规范 | [.agents/frontend.md](.agents/frontend.md) | `docs/page-redesign/02-design-system.md`、`docs/page-redesign/README.md`（历史快照 + v2.1.0 补记） |
 | 改配置 / 端口 / 时区 / 部署 / 独立打包 / 部署指引 | [.agents/configuration.md](.agents/configuration.md) | [docs/operations.md](docs/operations.md)、[deploy/DEPLOYMENT.md](deploy/DEPLOYMENT.md)、`server/config.ts`、`deploy/`、`tools/build-standalone.mjs` |
+| 改数据上报 / 归档同步 / 镜像模式 / 快照导入 | [docs/api.md](docs/api.md)「数据联动与镜像」、[docs/architecture.md](docs/architecture.md)、[docs/data-and-records.md](docs/data-and-records.md) | `shared/data-link.ts`、`server/services/data-upload-service.ts`、`mirror-service.ts`、`server/routes/data-link-routes.ts`、`web/views/SnapshotsView.vue`、`tests/data-upload.test.ts`、`tests/mirror-import.test.ts`、`tests/mirror-routes.test.ts` |
 | 写/跑测试、E2E、排查测试失败 | [.agents/development.md](.agents/development.md) | [.agents/pitfalls.md](.agents/pitfalls.md)、[docs/development.md](docs/development.md)、`tests/e2e/README.md`、`tests/e2e/PLAN.md`、`.qa/README.md` |
 | 排查回归 / 提交前自检 | [.agents/pitfalls.md](.agents/pitfalls.md) | [.agents/development.md](.agents/development.md)、[.agents/architecture.md](.agents/architecture.md)、对应模块 `.agents` 文件 |
 | 发版、标签、Git 操作 | [.agents/git-release.md](.agents/git-release.md) | [docs/operations.md](docs/operations.md)、`.github/workflows/build-on-tag.yml`、`deploy/DEPLOYMENT.md` |
@@ -53,7 +55,7 @@
 ```bash
 # 任何代码改动
 yarn typecheck
-yarn test            # 当前 20 文件 / 100 用例（records-api 14、excel-import 6、remembered-login 3）
+yarn test            # 当前 26 文件 / 171 用例（含 data-link-config 9、tar-gzip 7、data-upload 18、mirror-import 15、mirror-routes 7、auth-mode 14）
 
 # 前端/样式改动（另需视觉或 E2E 回归）
 yarn build:web
@@ -61,8 +63,8 @@ yarn build:web
 node scripts/verify-form-alignment.mjs
 
 # 后端/接口/迁移改动
-node scripts/verify-frozen-endpoints.mjs
-yarn build           # 2.2.0：2026-12-28 重建 dist（含导入环境选择与登录“记住账号和密码”）
+node scripts/verify-frozen-endpoints.mjs   # 常规模式冻结基线；应输出 ok:true
+yarn build           # 2.3.0：重建 dist（含数据上报/镜像模式与快照导入）
 node tests/e2e/run.mjs --suite=full --port=18081   # 先设置 QA_LEGACY_DATA_DIR，见下
 
 # 仅文档/`.agents`/README 改动
@@ -71,7 +73,7 @@ node tests/e2e/run.mjs --suite=full --port=18081   # 先设置 QA_LEGACY_DATA_DI
 
 - **E2E 基线（必读）**：完整 E2E 固定期望旧库基线（297 授权码/206 可用/91 已分配、31 审计、22 imported、logs 11、归档 2310、2 legacy 批次）；当前 live `data/` 已迁移且被业务使用，**不能直接用**。先把 `data/backups/pre-migration-v2-20261223-163155.db` 复制为 `.qa/tmp/e2e-baseline-source/auth-platform.db`、并把 `data/audit-archives/`（至少 `audit-2026-08.db`）复制到其下 `audit-archives/`，再 `$env:QA_LEGACY_DATA_DIR = (Resolve-Path .qa/tmp/e2e-baseline-source).Path`；基线源只读、不要用应用预先打开。`tests/e2e/lib/fixtures.mjs` 读取该环境变量并在各 Profile 复制后由应用自动迁移。
 - **baseline 套件已退役**：`--suite=baseline` 退出码 2；只保留 `--suite=full`（`--all` 为别名）与历史报告。E2E 依赖真实 Chrome 与 `.qa/` 中的 `playwright-core`/`axe-core`；`.qa/` 已忽略，不要提交。
-- 当前基线（2026-12-28 复跑）：`yarn test` = **20 文件 / 100 用例**（本地含 `data/`；`records-api` 14 项、`excel-import` 6 项、`remembered-login` 3 项）；干净克隆/CI 无 `data/` 时按两个 `it.skipIf` 跳过后为 **98 passed + 2 skipped**（不要移除跳过保护；可用 `AUTH_TEST_DATA_DIR` 指向只读快照）。`yarn typecheck`、`yarn build`（2026-12-28 15:34 重建 `dist/public` 与 `dist/server`）与冻结接口 `ok:true`（2026-12-28 复跑）通过；登录页“记住账号和密码”已通过 `remembered-login` 单测与真实浏览器 E2E（`AUTH-09`/`A11Y-02`），账号密码仅在勾选且登录成功后保存在当前浏览器 `localStorage`。**完整 E2E 当前结果 = 80/80 PASS，0 FAIL/SKIP，0 defects，1 warning（A11Y-09 触控提示，非阻断）**（runId `full-20261228-153420`，15:34:20–15:41:29，报告 `artifacts/e2e-report.json`；第 4 轮 79/79 与历史三轮 54/77/79 仅作沿革保留在 [docs/development.md](docs/development.md) 与 [docs/page-redesign/04-使用测试报告.md](docs/page-redesign/04-使用测试报告.md)）。
+- 当前基线（2026-12-30 复跑）：`yarn test` = **26 文件 / 171 用例全部通过**（本地含 `data/`；新增数据联动/镜像回归 56 项、前端 auth-mode 14 项）；干净克隆/CI 无 `data/` 时两个既有 `it.skipIf` 用例跳过（169 passed + 2 skipped，不要移除跳过保护；可用 `AUTH_TEST_DATA_DIR` 指向只读快照）。`yarn typecheck`、`yarn build` 与 `node scripts/verify-frozen-endpoints.mjs`（`ok:true`）均通过。真实双服务端到端联调（MacToAuthCode 常规自动/手动上报、归档同步、Casdon 完整包下载、镜像预览/导入/归档与备份、重复导入）已执行通过；旧浏览器 E2E 报告仍反映改造前版本，其 80/80 结果仅作历史记录保留在 [docs/development.md](docs/development.md) 与 [docs/page-redesign/04-使用测试报告.md](docs/page-redesign/04-使用测试报告.md)。
 - **部署指引与打包状态**：改发行包/部署相关后核对 `deploy/DEPLOYMENT.md` 存在且非空、`yarn package:standalone` 后 `release/AuthCodePlatform/DEPLOYMENT.md` 存在（与 `public/`、`deploy/`、`config.example.json` 同级）；tag workflow 会再次校验（<1,000 字节即失败）。**2026-12-24 01:36 已在 Windows 本机打包成功并冒烟**（包根 `DEPLOYMENT.md` 11,206 B；单文件 exe `/healthz` 200、`/login` 200、管理员登录 200；带 Cookie 旧路径全 404、未登录旧路径 401）；CI 构建矩阵为 Windows x64 / Linux x64 / **macOS x64**（macOS 使用 `macos-15-intel`，因 GitHub arm64 runner 容量紧张排队 15 分钟会取消；Apple Silicon 通过 Rosetta 2 运行）。打包时重建 `dist/` 为 01:36（同源码），E2E 报告仍是 01:28 构建，结论不变。
 
 ## 4. 目录速查
@@ -89,10 +91,10 @@ docs/
   api.md               冻结接口、当前管理接口（无旧兼容）、v2.1.0 移除路径与别名
   development.md       开发、构建、测试、E2E 第 4 轮与 QA_LEGACY_DATA_DIR、文档流程
   page-redesign/       2026-12 页面重构档案（01–04 + 说明）；历史快照，顶部有 v2.1.0 补记
-server/                Fastify、服务、仓储、SQLite、迁移、硬件适配
-shared/                前后端共享契约与记录配置
+server/                Fastify、服务、仓储、SQLite、迁移、硬件适配；数据联动见 services/{data-upload-service,mirror-service,tar-gzip,snapshot-utils}.ts 与 routes/data-link-routes.ts
+shared/                前后端共享契约与记录配置；数据联动类型在 data-link.ts
 web/                   Vue 管理后台（api/components/styles/views/...）
-tests/                 Vitest 单元/接口/迁移/聚合 + tests/e2e 浏览器测试
+tests/                 Vitest 单元/接口/迁移/聚合/数据上报与镜像导入 + tests/e2e 浏览器测试；新测试见 data-link-config/tar-gzip/data-upload/mirror-import/mirror-routes/auth-mode
 scripts/               冻结接口比对、表单对齐几何回归、文档链接检查
 data/                  运行数据与备份（已忽略，勿改/勿提交）
 artifacts/             本地验收产物（已忽略，可重生成）

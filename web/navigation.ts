@@ -1,10 +1,14 @@
+import type { DeploymentMode } from './api/types'
 import type { AppIconName } from './components/icons'
+import { allowsDeploymentMode } from './utils/deployment'
 
 export interface NavigationItem {
   path: string
   label: string
   icon: AppIconName
   permission: string
+  /** Deployment modes that may see this entry; omitted means every mode. */
+  modes?: readonly DeploymentMode[]
 }
 
 export interface NavigationSection {
@@ -18,6 +22,7 @@ export const NAVIGATION: NavigationSection[] = [
     items: [
       { path: '/', label: '运行总览', icon: 'overview', permission: 'dashboard.read' },
       { path: '/production-counters', label: '生产计数', icon: 'counters', permission: 'counters.read' },
+      { path: '/snapshots', label: '数据快照', icon: 'database', permission: 'mirror.read', modes: ['mirror'] },
     ],
   },
   {
@@ -26,8 +31,8 @@ export const NAVIGATION: NavigationSection[] = [
       { path: '/pids', label: 'PID 清单', icon: 'pids', permission: 'pids.read' },
       { path: '/inventory', label: '授权码管理', icon: 'inventory', permission: 'codes.read' },
       { path: '/import', label: '批量导入', icon: 'import', permission: 'import.write' },
-      { path: '/adb-writer', label: 'ADB 授权写入', icon: 'adb', permission: 'adb.write' },
-      { path: '/telnet-writer', label: 'Telnet 授权写入', icon: 'telnet', permission: 'telnet.write' },
+      { path: '/adb-writer', label: 'ADB 授权写入', icon: 'adb', permission: 'adb.write', modes: ['normal'] },
+      { path: '/telnet-writer', label: 'Telnet 授权写入', icon: 'telnet', permission: 'telnet.write', modes: ['normal'] },
     ],
   },
   {
@@ -38,3 +43,11 @@ export const NAVIGATION: NavigationSection[] = [
     ],
   },
 ]
+
+/** Navigation filtered by deployment mode and the session's permission check. */
+export function navigationFor(mode: DeploymentMode, can: (permission?: string) => boolean): NavigationSection[] {
+  return NAVIGATION.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => allowsDeploymentMode(item.modes, mode) && can(item.permission)),
+  })).filter((section) => section.items.length > 0)
+}

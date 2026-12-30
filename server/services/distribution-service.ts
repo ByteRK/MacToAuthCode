@@ -4,8 +4,10 @@ import { normalizeMac, normalizePid } from '../domain/normalize.js'
 import { ProductionCounterService } from './production-counter-service.js'
 
 export class DistributionService {
-  constructor(private repository: AuthCodeRepository, private audit: AuditService,private counters?:ProductionCounterService) {}
+  constructor(private repository: AuthCodeRepository, private audit: AuditService,private counters?:ProductionCounterService,private options:{mirrorMode?:boolean}={}) {}
   distribute(macInput:string,pidInput:string,clientIp:string|null) {
+    // Mirror deployments are read-mostly local copies: never claim/assign inventory even if a future caller bypasses the disabled routes.
+    if(this.options.mirrorMode)throw new Error('镜像模式已禁用授权码分发')
     const mac=normalizeMac(macInput); const pid=normalizePid(pidInput)
     return this.repository.database.transaction(() => {
       const existing=this.repository.findAssigned(pid,mac)

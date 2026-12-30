@@ -13,6 +13,7 @@ import type { ApplyAuthorizationResult } from '../api/pidsApi'
 import type { PidItem } from '../api/types'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import { toast } from '../composables/useToast'
+import { session } from '../stores/session'
 import { formatDateTime } from '../utils/time'
 
 const router = useRouter()
@@ -28,6 +29,7 @@ const initialLoading = ref(true)
 const loading = ref(false)
 const error = ref('')
 const hasSearch = computed(() => Boolean(searchInput.value.trim()))
+const distributionEnabled = computed(() => session.state.distributionEnabled)
 
 let alive = true
 let requestSeq = 0
@@ -294,10 +296,12 @@ const didCopied = ref(false)
 let didCopyTimer: number | undefined
 
 function applyDisabled(row: PidItem) {
+  if (!distributionEnabled.value) return true
   return row.availableCodes <= 0 || row.distributionActive !== 1
 }
 
 function applyDisabledReason(row: PidItem) {
+  if (!distributionEnabled.value) return '镜像模式已禁用分发'
   if (row.distributionActive !== 1) return '分发已停止，请先启动分发'
   if (row.availableCodes <= 0) return '当前无可用库存'
   return ''
@@ -651,20 +655,22 @@ onBeforeUnmount(() => {
                 </dl>
 
                 <footer class="pids-card__actions">
-                  <button
-                    type="button"
-                    class="row-action"
-                    :class="row.distributionActive === 1 ? 'row-action--warning' : 'row-action--accent'"
-                    :disabled="rowBusy(row)"
-                    @click="openToggleDialog(row)"
-                  >
-                    <AppIcon
-                      :name="distributionPendingPid === row.pid ? 'spinner' : row.distributionActive === 1 ? 'pause' : 'play'"
-                      :spin="distributionPendingPid === row.pid"
-                      size="sm"
-                    />
-                    {{ distributionPendingPid === row.pid ? '处理中' : row.distributionActive === 1 ? '停止分发' : '启动分发' }}
-                  </button>
+                  <template v-if="distributionEnabled">
+                    <button
+                      type="button"
+                      class="row-action"
+                      :class="row.distributionActive === 1 ? 'row-action--warning' : 'row-action--accent'"
+                      :disabled="rowBusy(row)"
+                      @click="openToggleDialog(row)"
+                    >
+                      <AppIcon
+                        :name="distributionPendingPid === row.pid ? 'spinner' : row.distributionActive === 1 ? 'pause' : 'play'"
+                        :spin="distributionPendingPid === row.pid"
+                        size="sm"
+                      />
+                      {{ distributionPendingPid === row.pid ? '处理中' : row.distributionActive === 1 ? '停止分发' : '启动分发' }}
+                    </button>
+                  </template>
                   <button
                     type="button"
                     class="row-action row-action--accent"
@@ -759,20 +765,22 @@ onBeforeUnmount(() => {
                 <el-table-column label="操作" width="218" align="right" fixed="right">
                   <template #default="{ row }">
                     <div class="record-actions">
-                      <button
-                        type="button"
-                        class="row-action"
-                        :class="row.distributionActive === 1 ? 'row-action--warning' : 'row-action--accent'"
-                        :disabled="rowBusy(row)"
-                        @click="openToggleDialog(row)"
-                      >
-                        <AppIcon
-                          :name="distributionPendingPid === row.pid ? 'spinner' : row.distributionActive === 1 ? 'pause' : 'play'"
-                          :spin="distributionPendingPid === row.pid"
-                          size="sm"
-                        />
-                        {{ distributionPendingPid === row.pid ? '处理中' : row.distributionActive === 1 ? '停止分发' : '启动分发' }}
-                      </button>
+                      <template v-if="distributionEnabled">
+                        <button
+                          type="button"
+                          class="row-action"
+                          :class="row.distributionActive === 1 ? 'row-action--warning' : 'row-action--accent'"
+                          :disabled="rowBusy(row)"
+                          @click="openToggleDialog(row)"
+                        >
+                          <AppIcon
+                            :name="distributionPendingPid === row.pid ? 'spinner' : row.distributionActive === 1 ? 'pause' : 'play'"
+                            :spin="distributionPendingPid === row.pid"
+                            size="sm"
+                          />
+                          {{ distributionPendingPid === row.pid ? '处理中' : row.distributionActive === 1 ? '停止分发' : '启动分发' }}
+                        </button>
+                      </template>
                       <button
                         type="button"
                         class="row-action row-action--accent"

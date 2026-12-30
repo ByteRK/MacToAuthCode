@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { authApi } from '../api/authApi'
+import type { DeploymentMode } from '../api/types'
 
 const state = reactive({
   loaded: false,
@@ -7,6 +8,8 @@ const state = reactive({
   username: '',
   permissions: [] as string[],
   importEnvironmentEnabled: false,
+  deploymentMode: 'normal' as DeploymentMode,
+  distributionEnabled: true,
 })
 
 let pending: Promise<void> | null = null
@@ -21,6 +24,8 @@ async function ensure(force = false) {
       state.username = data.username
       state.permissions = data.permissions ?? ['*']
       state.importEnvironmentEnabled = data.importEnvironmentEnabled === true
+      state.deploymentMode = data.deploymentMode
+      state.distributionEnabled = data.distributionEnabled
       state.loaded = true
     })
     .finally(() => {
@@ -36,6 +41,8 @@ function clear() {
   state.username = ''
   state.permissions = []
   state.importEnvironmentEnabled = false
+  state.deploymentMode = 'normal'
+  state.distributionEnabled = true
   pending = null
 }
 
@@ -44,6 +51,8 @@ async function login(username: string, password: string) {
   state.username = data.username || username
   state.permissions = ['*']
   state.importEnvironmentEnabled = data.importEnvironmentEnabled === true
+  state.deploymentMode = data.deploymentMode
+  state.distributionEnabled = data.distributionEnabled
   state.loaded = true
 }
 

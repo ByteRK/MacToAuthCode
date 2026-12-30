@@ -48,7 +48,7 @@
 33. **`.qa/`、`artifacts/` 被误提交**：两者已加入 `.gitignore`；`.qa` 是隔离依赖/临时数据/日志，`artifacts` 是本地验收产物（可重生成，正式结论在 `docs/page-redesign/`）。测试代码 `tests/e2e/` 要提交。
 34. **文档旧路径/旧章节引用**：原 `docs/01`–`04` 已迁到 `docs/page-redesign/`；旧 `AGENTS.md §x` 已拆分到 `.agents/`。移动/改文档后全仓搜索 `docs/0[1-4]`、`AGENTS.md §`、旧文件名并检查相对链接。
 35. **README 被写成技术文档**：README 只保留功能/流程/规则 + 底部文档指引；技术栈、命令、API、目录结构、测试数据写 `docs/`，开发规则写 `.agents/`。
-36. **Yarn/npm 混用或版本标签不一致**：只用 Yarn 1；不提交 `package-lock.json`；发版 tag 必须与 `package.json` 版本一致（当前 `2.2.0` → `v2.2.0`；历史 `2.1.0` → `v2.1.0`、`2.0.4` → `v2.0.4`）；改版本后重建 Web（页脚版本在构建时注入）。
+36. **Yarn/npm 混用或版本标签不一致**：只用 Yarn 1；不提交 `package-lock.json`；发版 tag 必须与 `package.json` 版本一致（当前 `2.3.0` → `v2.3.0`；历史 `2.2.0` → `v2.2.0`、`2.1.0` → `v2.1.0`、`2.0.4` → `v2.0.4`）；改版本后重建 Web（页脚版本在构建时注入），并同步 `server/version.ts` 的 `APP_VERSION`（快照清单版本）。
 37. **git 状态误判**：提交/推送/标签状态以 `git` 为准，不要假设 HEAD 就是当前实现，也不要在文档中写死“尚未提交/已提交”；提交前看 `git status`/diff，不要把 data/证书/临时产物带入。
 
 ## v2.1.0 清理、部署指引与 E2E 基线（新增/强化）
@@ -59,9 +59,13 @@
 44. **macOS 构建改回 `macos-latest` 导致 tag CI 失败**：2026-12-24 实测 GitHub 托管 macOS arm64 runner 容量紧张，排队 15 分钟未启动即被取消（与测试/打包无关）。workflow 已固定 `macos-15-intel` 产 `macos-x64`；`deploy/DEPLOYMENT.md` 与 `docs/operations.md §6.2` 已说明 Apple Silicon 通过 Rosetta 2 运行。除非确认 arm64 容量恢复并有需求，否则不要改回。
 41. **恢复已退役的 baseline 套件或直接跑 live 数据**：`tests/e2e/suites/baseline.mjs` 已删除；`--suite=baseline` 退出码 2；只保留 `--suite=full` + `QA_LEGACY_DATA_DIR` 只读基线源（`.qa/tmp/e2e-baseline-source`，由 v2 备份 + 旧归档重建，勿预先用应用打开）；**当前全量（2026-12-28 构建，含“记住账号和密码”）80/80 PASS、0 defects、1 warning A11Y-09**（runId `full-20261228-153420`，15:34:20–15:41:29）；第 4 轮 79/79 与历史三轮 79/79 仅作沿革，旧“D-15 后未重跑”caveat 已消除。
 42. **历史档案被静默改写/结论过期**：`docs/page-redesign/` 保留当时交付结论；v2.1.0 的旧接口移除/部署指引/E2E 第 4 轮通过 README 顶部与 01/03/04 顶部“后续变更”注记说明，不改写旧正文；当前结论以 `docs/` 与 `.agents/` 为准。
-43. **CI 干净克隆跑 Vitest 失败在真实数据用例**：`data/` 被忽略、CI checkout 没有它；`db-migration` 真实副本与 `records-api` 真实归档用例已用 `it.skipIf`（本地 100 全过；CI 98 passed + 2 skipped）。不要移除 skipIf 或把 live data 提交进仓库；需要时用 `AUTH_TEST_DATA_DIR` 指向只读旧快照（如 `.qa/tmp/e2e-baseline-source`）。
+43. **CI 干净克隆跑 Vitest 失败在真实数据用例**：`data/` 被忽略、CI checkout 没有它；`db-migration` 真实副本与 `records-api` 真实归档用例已用 `it.skipIf`（本地 26 文件 / 171 全过；CI 预计 169 passed + 2 skipped）。不要移除 skipIf 或把 live data 提交进仓库；需要时用 `AUTH_TEST_DATA_DIR` 指向只读旧快照（如 `.qa/tmp/e2e-baseline-source`）。
 45. **导入环境后缀不一致 / 默认关闭开关未生效**：`environment` 只认 `prod`（缺省）/`test`/`dev`（也接受中文标签），`test`/`dev` 后缀必须在 `ExcelService.parse` 对文件 `pid` 与 `defaultPid` 统一追加并重新做 `normalizePid`（≤100 字符），保证 `preview` 去重、`import_batch_rows.pid` 与 `auth_codes.pid` 都是最终 PID；页面切换环境必须让旧预览失效并自动重新检查，确认导入必须使用生成该预览时的 `environment`。配置文件 `importEnvironmentEnabled` 默认 `false`（缺省/未配置即关闭）：登录/会话接口必须下发 `false`，页面不渲染环境选择/环境徽标并把页面内记忆复位为 `prod`，服务端两个导入路由必须忽略请求里的 `environment` 并强制 `prod`；只有显式设为 `true` 才启用。不要把选择持久化到 localStorage。守卫：`tests/config.test.ts`、`tests/excel-import.test.ts`（6 项）、`tests/records-api.test.ts` imports 用例。
 46. **登录“记住账号和密码”回归**：仅在登录成功后保存，失败不写入；取消勾选立即清除；再次进入需自动填入并回显勾选，密码仍为隐藏输入。凭据只存当前浏览器 `localStorage`（键 `auth-platform:remembered-login`），不得扩展到操作密码或其它表单。守卫：`tests/remembered-login.test.ts`、E2E `AUTH-09`/`A11Y-02`。
+47. **镜像预览上传的 gzip 请求体被通配字符串解析器破坏**：`server/app.ts` 必须在通配 `'*'` parser 之前保留 `application/gzip` 原始流；否则大包会报 `FST_ERR_CTP_INVALID_CONTENT_LENGTH` 或二进制被解码损坏。镜像路由用 `application/gzip` + 原始 `.tar.gz`，不能改成 multipart；`tests/mirror-routes.test.ts` 已用真实 HTTP File/Blob/Buffer 覆盖。
+48. **把镜像导入做成热换文件/停服恢复/跨供应商合并**：不行。当前连接固定，`MirrorService` 用暂存校验 + 安全备份 + 单事务整库替换 + 活跃归档目录替换，失败回滚，不重启且保留会话；镜像不自动归档/不上报。不要把真实 `data/`、正常实例和镜像实例混用同一 `dataDir`；不要把归档只替换一部分。
+49. **归档随主快照重复全量上传，或按“有新文件”判断变化**：月度归档会被追加且使用 WAL，必须在 `VACUUM INTO` 后按内容哈希判断变化；归档先上传，快照清单固定引用版本，本地只保留当前一套归档加替换前安全备份。上传包只含 `manifest.json`+`main.db`，下载完整包才带 `archives/`；422 清空已上传记录并重传后重试一次。令牌不得进入状态文件/日志/接口。
+50. **以为只在路由层封住设备接口就“关闭了分发”**：ADB/Telnet 直接调用 `DistributionService`，镜像模式必须同时在路由层不注册、在服务层首部按 mirror 选项拒绝，并由 `mirror-routes.test.ts` 覆盖；常规模式冻结片段逐行保留，冻结基线仅 `distribution-service.ts` 哈希按守卫更新。
 
 ## 提交前 60 秒
 
@@ -73,5 +77,5 @@ yarn test          # 代码改动；仅文档可跳过
 git check-ignore -v .qa/package.json artifacts/e2e-report.json data/auth-platform.db   # 应被忽略
 # 检查 README 是否只含功能内容；docs/、.agents/、AGENTS.md 的关键链接是否可达
 node scripts/check-doc-links.mjs
-# 排查旧接口路径是否只出现在“已移除/历史”上下文；核对版本 2.2.0 与 deploy/DEPLOYMENT.md
+# 排查旧接口路径是否只出现在“已移除/历史”上下文；核对版本 2.3.0 与 deploy/DEPLOYMENT.md
 ```

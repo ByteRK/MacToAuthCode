@@ -1,6 +1,6 @@
 # 接口参考
 
-> **文档定位**：当前版本（`2.2.0`）的 HTTP 接口：**唯一保留兼容承诺**的冻结设备/健康接口，以及当前唯一一套管理端接口（会话、总览、PID/授权码/计数/ADB/Telnet、记录/批次/归档、导入、导出）。v2.1.0 已移除全部旧管理端兼容接口、旧别名与前端 404 回退。
+> **文档定位**：当前版本（`2.3.0`）的 HTTP 接口：**唯一保留兼容承诺**的冻结设备/健康接口，以及当前唯一一套管理端接口（会话、总览、PID/授权码/计数/ADB/Telnet、记录/批次/归档、导入、导出、数据上报与镜像导入）。v2.1.0 已移除全部旧管理端兼容接口、旧别名与前端 404 回退。
 > **适用读者**：设备固件/脚本调用方、前端与后端开发者、编写集成/回归测试的维护者与 AI 代理。
 > **最后更新**：2026-12-24。参数、字段与错误码以 `server/app.ts`、`server/routes/record-routes.ts`、`shared/contracts.ts`、`shared/record-config.ts` 和测试为准；v2.1.0 之前的旧接口只存在于 [page-redesign/](page-redesign/README.md) 历史档案。
 
@@ -11,7 +11,7 @@
 | Base URL | `http://<host>:<实际端口>`；管理后台、静态资源、设备接口共用端口 |
 | 响应包络 | 成功 `{success:true,data:...}`（少数接口无 `data`）；失败 `{success:false,message,errors?:string[]}` |
 | 内容类型 | 管理 JSON 接口用 `application/json`；导入为 `multipart/form-data`；导出为 XLSX 或 JSON 附件；错误为 JSON |
-| 鉴权 | 除冻结接口与 `/api/admin/login`、`/api/admin/logout` 外，`/api/admin/*` 需 `auth_session` Cookie；设备接口与 `/healthz` **无鉴权** |
+| 鉴权 | 除冻结接口与 `/api/admin/login`、`/api/admin/logout` 外，`/api/admin/*` 需 `auth_session` Cookie；设备接口与 `/healthz` 在常规模式**无鉴权**（镜像模式不提供设备/分发接口）；`/api/admin/mirror/preview` 使用 Cookie + 原始 `application/gzip` 请求体 |
 | 状态码 | 200 成功；204 预检；400 参数/校验/操作密码错误；401 未登录；404 资源不存在或路径不存在；409 唯一冲突或设备库存/分发拒绝；5xx 未预期异常 |
 | 时间 | 请求/响应中的时间字段均为 **UTC 文本** `YYYY-MM-DD HH:MM:SS`（无后缀）；仅导出/前端展示按显示时区转换；`/api/admin/time` 给前端提供时区 |
 | 分页 | `PageResult<T> = {items,total,page,pageSize}`；记录/批次接口只读 `pageSize`（默认 20、最大 100；批次行默认 50、最大 200；归档行默认 20、最大 200）；**`page_size` 别名已移除** |
@@ -45,7 +45,7 @@
 
 ## 2. 冻结接口
 
-> 这两个接口是已部署设备的兼容面，也是当前**唯一**保留兼容承诺的接口：**路径、方法、参数、解析、响应字段与文案、鉴权、错误码、调用时序都不能改变**。证据：`tests/device-api.test.ts`（7 项）、`tests/endpoint-contract.test.ts`（7 项）、`scripts/verify-frozen-endpoints.mjs`（基线 `tests/fixtures/frozen-endpoint-baseline.json`）；改后必须重跑。规则摘要见 [../.agents/business-rules.md](../.agents/business-rules.md)。
+> 这两个接口是已部署设备的兼容面，也是当前**唯一**保留兼容承诺的接口：常规模式下**路径、方法、参数、解析、响应字段与文案、鉴权、错误码、调用时序都不能改变**。显式 `deploymentMode: "mirror"` 时设备接口不注册（未匹配 API 404），是冻结规则的显式例外；`/healthz` 仍保持原样。证据：`tests/device-api.test.ts`（7 项）、`tests/endpoint-contract.test.ts`（7 项）、`tests/mirror-routes.test.ts`（7 项）、`scripts/verify-frozen-endpoints.mjs`（基线 `tests/fixtures/frozen-endpoint-baseline.json`；其中 `distribution-service.ts` 哈希随镜像守卫更新，常规路径行为不变）。规则摘要见 [../.agents/business-rules.md](../.agents/business-rules.md)。
 
 ### 2.1 `POST /api/device/authorize`
 
@@ -136,14 +136,15 @@ POST 的成功/失败响应也带同一组头；`/healthz` 与 `/api/admin/*` �
 
 | 方法与路径 | 请求 | 成功响应 / 说明 |
 |---|---|---|
-| `POST /api/admin/login` | JSON `{username,password}` | 成功：`{success:true,data:{username,importEnvironmentEnabled}}` 并 `Set-Cookie: auth_session=…`；失败 401 `{success:false,message:'用户名或密码错误'}` |
+| `POST /api/admin/login` | JSON `{username,password}` | 成功：`{success:true,data:{username,importEnvironmentEnabled,deploymentMode,distributionEnabled}}` 并 `Set-Cookie: auth_session=…`；失败 401 `{success:false,message:'用户名或密码错误'}` |
 | `POST /api/admin/logout` | 无 body | 清除 `auth_session`（`Path=/`），`{success:true}` |
-| `GET /api/admin/session` | — | `{success:true,data:{username,permissions:['*'],importEnvironmentEnabled}}`；未登录 401 |
+| `GET /api/admin/session` | — | `{success:true,data:{username,permissions:['*'],importEnvironmentEnabled,deploymentMode,distributionEnabled}}`；`deploymentMode` 为 `normal`/`mirror`；`distributionEnabled` 仅常规模式为 `true`；未登录 401 |
 | `GET /api/admin/time` | — | `{success:true,data:{timeZone,offsetMinutes,now}}`；`now` 是显示时区的当前时间文本，`offsetMinutes` 是该时刻相对 UTC 的偏移 |
 
 - 登录页在 `POST /api/admin/login` 成功后不返回权限列表；页面随后通过 `/api/admin/session` 取权限。`permissions:['*']` 目前仅用于前端路由/导航元数据（`meta.permission` 与 `navigation.ts`），服务端以登录会话为最终边界。
 - `importEnvironmentEnabled` 来自配置文件（默认 `false`）：前端据此决定批量导入是否显示环境选择；仅当为 `true` 时显示环境选择，为 `false` 时后端同时强制导入环境为正式环境。
 - 编辑、解除绑定、删除授权码时，**操作密码**放在对应请求 body 的 `password` 字段，由服务端与 `operationPassword` 比对；不能用登录密码代替。错误为 400 `{success:false,message:'授权码操作密码不正确'}`。
+- 镜像模式（`deploymentMode: "mirror"`）：不注册设备授权、ADB/Telnet、PID 分发开关、生产计数启动/取消路由；`DistributionService` 在服务层也拒绝分配；不上报、不执行自动归档。只读接口、授权码/批量导入/记录/导出等仍可用。登录与会话响应均带模式字段。
 
 ## 4. 记录、归档、批次与导出（当前接口）
 
@@ -313,6 +314,33 @@ ADB/Telnet 只接受 `pid` 是非空字符串；分配/复用仍走冻结设备�
 | `source_batch` / `default_pid` / `run_key` / `batch_key` / `file_name`（导入） | 静默忽略（不报 400）；只认 §5 的 camelCase 字段 |
 | 旧管理端路径与旧导出/template 路径 | 无路由：已登录 404；未登录仍先 401（§6.5） |
 
+### 6.7 数据联动与镜像（v1）
+
+> 以下接口均在管理员会话之后注册；`/api/admin/mirror/preview` 的原始 gzip 流解析器位于 `server/app.ts`，不会把大包缓存在内存。契约类型见 `shared/data-link.ts`，完整包格式与 Casdon 端上报接口见 `casdon_service/docs/api.md` §5。
+
+#### 数据上报（常规模式）
+
+| 方法与路径 | 请求 | 成功 `data` / 说明 |
+|---|---|---|
+| `GET /api/admin/data-upload/status` | — | `{available,mirrorMode,configured,url,intervalMinutes,running,lastAttemptAt,lastSuccessAt,lastError,nextScheduledAt,lastSnapshotId,archiveCount}`；`url` 只在已配置的常规模式返回，绝不含 token；镜像/未配置时 `available:false,configured:false` |
+| `POST /api/admin/data-upload/run` | 无 body | 立即执行一次上报（先归档变化同步、后主库快照），返回 `{status: 上面的状态对象, result:{snapshotId,receivedAt,archivesUploaded}}`；镜像 400 `镜像模式已禁用数据上报`，未配置 400 `未配置数据上报`，正在运行 409 `上报正在进行中`，网络/校验失败 502 `{success:false,message:'上报失败：…'}` 并记录 `lastError` |
+
+- 配置：`authDataUpload.url`（到 `/api/device/auth_code/auth_data/v1` 的绝对 http/https 前缀，无 query/hash）、`authDataUpload.token`、`authDataUpload.intervalMinutes`（1..1440，默认 300）。`url` 缺失/null/空串时完全禁用上报（即使 token 有值），不建定时器、不发请求；`url` 非空而 token 为空/非法时启动失败。镜像模式即使保留配置也不上报。
+- 常规模式启动后约 100ms 先执行一次，之后每 `intervalMinutes` 分钟一次；定时器 `unref`，`onClose` 清理。单飞互斥同时覆盖定时与手动；一次失败只写状态与日志，不阻塞业务，下一周期使用最新数据重试。归档按内容哈希变化上传并记录在 `<dataDir>/auth-data-upload-state.json`；同一数据源重复上传幂等；服务端 422（缺少归档引用）会清空本地已上传记录并重传全部归档后重试快照一次。令牌不进入状态文件、状态接口、错误或日志。
+- 上报包：`{format:"macauth.snapshot",formatVersion:1,snapshotId,generatedAt,appVersion,schemaVersion,uploadIntervalMinutes,mainDatabase:{fileName:"main.db",bytes,sha256},archiveSet:[{file,bytes,sha256,rows}]}`；上传包只含 `manifest.json` 与 `main.db`，归档用 Casdon 的 `/archives` 端点单独上传。
+
+#### 本地镜像导入（仅镜像模式）
+
+| 方法与路径 | 请求 | 成功 `data` / 说明 |
+|---|---|---|
+| `GET /api/admin/mirror/status` | — | `{mirrorMode,current,history}`；常规模式返回 `{mirrorMode:false,current:null,history:[]}`。`current` 为当前快照摘要，`history` 最近 30 次导入（newest-first，含当前） |
+| `POST /api/admin/mirror/preview` | `Content-Type: application/gzip`，请求体为 Casdon 下载的完整 `.tar.gz` | 校验并暂存后返回 `{previewId,expiresAt,incoming,current,warnings}`；`incoming` 含 `snapshotId,generatedAt,appVersion,schemaVersion,mainSha256,mainBytes,archiveCount,archives,summary`；`warnings` 至少含 `将清除本地全部数据`；`previewId` 默认 30 分钟有效 |
+| `POST /api/admin/mirror/import` | JSON `{previewId}` | 仅镜像模式；自动备份当前库/归档 → 在当前连接单事务内替换全部表数据并同步 `sqlite_sequence`、校验外键 → 替换活跃归档目录与 `mirror-state.json`；返回 `{current,history}`。预览不存在/过期 404；正在导入 409；失败不改当前数据 |
+
+- 包内 `archiveSet` 必须与实际 `archives/<file>` 完全一致（文件、大小、哈希、`audit_logs` 行数）；`main.db` 必须与清单哈希/大小/schema_meta 一致；所有 SQLite 做 `quick_check`。旧 schema（v1/v2）只在暂存副本迁移到当前版本后导入；高于本程序 `LATEST_SCHEMA_VERSION` 的包 400 并提示升级。
+- 本地数据库结构不新增迁移表；镜像状态/历史保存在 `<dataDir>/mirror-state.json`；安全备份为 `<dataDir>/backups/pre-mirror-import-<stamp>.db` 与 `<stamp>-archives/`。导入成功后不重启、当前会话继续有效；旧归档不留在活跃目录。上传暂存位于 `<dataDir>/mirror-staging/`，过期后清理。
+- 镜像模式不会自动归档，也不会把导入的数据再次上报。本地镜像中的编辑只作用于本地，并在下次导入时整体替换。
+
 ## 7. 前端适配层（无旧后端回退）
 
 - 所有页面请求经 `web/api/*` 适配器；`client.ts` 统一处理 JSON 内容类型、错误归一（`ApiError{message,status,details?,code?}`）、401 → `auth:expired`（登录请求与会话探测除外）、下载。
@@ -327,14 +355,14 @@ ADB/Telnet 只接受 `pid` 是非空字符串；分配/复用仍走冻结设备�
 
 ```bash
 yarn typecheck
-yarn test                                   # 20 文件 / 100 用例；含 device-api / endpoint-contract / records-api(14) / remembered-login(3) 等
+yarn test                                   # 26 文件 / 171 用例；含 data-upload(18) / mirror-import(15) / mirror-routes(7) / auth-mode(14) 等
 node scripts/verify-frozen-endpoints.mjs    # 基线 tests/fixtures/frozen-endpoint-baseline.json；结果写 artifacts/
 yarn build
 ```
 
 - 新增管理接口：放进 `server/app.ts`（鉴权 hook 之后）或 `server/routes/record-routes.ts`；`shared/contracts.ts` 定义契约；页面通过 `web/api/` 适配；错误用 `HttpError`/`badRequest`/`notFound` 或让 UNIQUE 冲突走统一映射。
 - 参数校验返回 400、资源不存在 404、唯一冲突 409；不要泄露堆栈/内部路径；管理接口不要新增无鉴权路由。**不要恢复已移除的旧路径、旧别名或旧后端回退**；接口变更同步 `tests/records-api.test.ts`（含旧端点 404 断言）、前端适配层、本文件与 `.agents/`。
-- 新增接口后同步 `tests/records-api.test.ts` 与前端适配层/文档。当前测试基线：`records-api.test.ts` 14 项（含旧端点 404、鉴权、别名忽略、imports camelCase、导入环境、新导出/归档/模板）。
+- 新增接口后同步相应测试、前端适配层与文档。当前测试基线：`records-api.test.ts` 14 项、数据上报 18 项、镜像导入 15 项、镜像/常规路由守卫 7 项、配置/包工具/前端模式等共 171 项。
 
 **快速自测（PowerShell / curl 均可）**：
 
@@ -364,6 +392,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -b cookie.txt http://127.0.0.1:8080/api
 | 文档总览 / AI 路由 | [docs/README.md](README.md) · [AGENTS.md](../AGENTS.md) |
 | 冻结接口与业务规则 | [../.agents/business-rules.md](../.agents/business-rules.md) · `server/app.ts` · `tests/device-api.test.ts` · `tests/endpoint-contract.test.ts` |
 | 当前管理路由与契约 | `server/app.ts` · `server/routes/record-routes.ts` · `shared/contracts.ts` · `shared/record-config.ts` · `tests/records-api.test.ts` |
+| 数据联动与镜像 | `shared/data-link.ts` · `server/services/{data-upload-service,mirror-service,tar-gzip,snapshot-utils}.ts` · `server/routes/data-link-routes.ts` · `tests/{data-upload,mirror-import,mirror-routes,tar-gzip,data-link-config}.test.ts` |
 | 导入/批次/归档数据语义 | [data-and-records.md](data-and-records.md) · `server/services/excel-service.ts` · `server/services/import-batch-service.ts` · `server/services/record-service.ts` |
 | 前端适配与回归 | `web/api/*.ts` · `tests/records-api.test.ts` · `tests/import-batch.test.ts` |
 | v2.1.0 接口变更（旧接口移除） | [page-redesign/README.md](page-redesign/README.md) 顶部“后续变更（2026-12-24，v2.1.0）”· [page-redesign/01-规范与改造清单.md](page-redesign/01-规范与改造清单.md) §7（历史） |

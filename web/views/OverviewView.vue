@@ -6,10 +6,11 @@ import ContentCard from '../components/ContentCard.vue'
 import PageHeader from '../components/PageHeader.vue'
 import StatePanel from '../components/StatePanel.vue'
 import type { AppIconName } from '../components/icons'
-import { dashboardApi, errorMessage } from '../api'
-import type { OverviewSummary, ProductionCounter } from '../api/types'
+import { dashboardApi, dataUploadApi, errorMessage } from '../api'
+import type { DataUploadStatus, OverviewSummary, ProductionCounter } from '../api/types'
 import { useAutoRefresh } from '../composables/useAutoRefresh'
 import { toast } from '../composables/useToast'
+import { session } from '../stores/session'
 import { formatDateTime, formatTimeOfDay } from '../utils/time'
 
 const router = useRouter()
@@ -29,6 +30,9 @@ const copied = ref(false)
 
 let copyTimer: number | undefined
 let inFlight: Promise<void> | null = null
+
+const isMirror = computed(() => session.state.deploymentMode === 'mirror')
+const distributionEnabled = computed(() => session.state.distributionEnabled)
 
 // The shared timer ticks on a fixed interval while `lastRun` is stamped after a request settles,
 // so the throttle must stay below the interval or every other tick would be skipped.
@@ -54,11 +58,81 @@ async function fetchOverview(): Promise<void> {
   return inFlight
 }
 
+/* -------------------------------------------------------------------------- */
+/* Data upload status (normal mode only)                                      */
+/* -------------------------------------------------------------------------- */
+
+const uploadStatus = ref<DataUploadStatus | null>(null)
+const uploadLoading = ref(false)
+const uploadError = ref('')
+const uploadSubmitting = ref(false)
+let uploadInFlight: Promise<void> | null = null
+
+async function fetchUploadStatus(): Promise<void> {
+  if (isMirror.value) {
+    uploadStatus.value = null
+    uploadError.value = ''
+    return
+  }
+  if (uploadInFlight) return uploadInFlight
+  uploadInFlight = (async () => {
+    uploadLoading.value = true
+    try {
+      uploadStatus.value = await dataUploadApi.status()
+      uploadError.value = ''
+    } catch (err) {
+      // Keep the last rendered status; the upload card shows a retry banner above it.
+      uploadError.value = errorMessage(err, '数据上报状态加载失败')
+    } finally {
+      uploadLoading.value = false
+      uploadInFlight = null
+    }
+  })()
+  return uploadInFlight
+}
+
+const uploadConfigured = computed(() => uploadStatus.value?.configured === true)
+const uploadRunning = computed(() => uploadSubmitting.value || uploadStatus.value?.running === true)
+const canRunUpload = computed(
+  () =>
+    !isMirror.value &&
+    uploadStatus.value?.available === true &&
+    uploadStatus.value.configured &&
+    !uploadStatus.value.running &&
+    !uploadSubmitting.value &&
+    !uploadLoading.value,
+)
+const uploadDisabledReason = computed(() => {
+  if (!uploadStatus.value) return '数据上报状态尚未就绪'
+  if (!uploadStatus.value.configured) return '未配置数据上报'
+  if (!uploadStatus.value.available) return '数据上报不可用'
+  if (uploadRunning.value) return '上报正在进行中'
+  return ''
+})
+
+async function runUpload() {
+  if (!canRunUpload.value) return
+  uploadSubmitting.value = true
+  try {
+    const data = await dataUploadApi.run()
+    if (data?.status) uploadStatus.value = data.status
+    uploadError.value = ''
+    const uploaded = data?.result?.archivesUploaded ?? 0
+    toast.success(uploaded > 0 ? `上报成功，已上传 ${uploaded} 个归档` : '上报成功')
+  } catch (err) {
+    toast.error(errorMessage(err, '数据上报失败'))
+  } finally {
+    uploadSubmitting.value = false
+  }
+  // Refresh after both outcomes so the failure reason or the next scheduled run is server-authoritative.
+  await fetchUploadStatus()
+}
+
 async function manualRefresh() {
   if (manualLoading.value) return
   manualLoading.value = true
   try {
-    await fetchOverview()
+    await Promise.all([fetchOverview(), isMirror.value ? Promise.resolve() : fetchUploadStatus()])
     if (!error.value) markRun()
   } finally {
     manualLoading.value = false
@@ -70,6 +144,7 @@ function retry() {
   error.value = ''
   initialLoading.value = true
   void fetchOverview()
+  if (!isMirror.value) void fetchUploadStatus()
 }
 
 const lastSyncText = computed(() => (lastSyncedAt.value ? formatTimeOfDay(lastSyncedAt.value) : '—'))
@@ -173,6 +248,7 @@ watch(
 
 onMounted(() => {
   void fetchOverview()
+  if (!isMirror.value) void fetchUploadStatus()
 })
 
 onBeforeUnmount(() => {
@@ -304,7 +380,90 @@ onBeforeUnmount(() => {
         </div>
       </ContentCard>
 
-      <div class="overview-grid">
+      <ContentCard v-if="!isMirror" class="overview-card overview-upload" title="数据上报" data-testid="overview-upload">
+        <template #actions>
+          <template v-if="uploadStatus">
+            <span class="badge" :class="uploadConfigured ? 'badge--success' : 'badge--neutral'">
+              <span class="badge__dot" aria-hidden="true" />{{ uploadConfigured ? '已配置' : '未配置' }}
+            </span>
+            <span v-if="uploadRunning" class="badge badge--info">
+              <AppIcon name="spinner" spin size="xs" />上报中
+            </span>
+            <el-button
+              type="primary"
+              :loading="uploadSubmitting"
+              :disabled="!canRunUpload"
+              :title="uploadDisabledReason || undefined"
+              data-testid="overview-upload-run"
+              @click="runUpload"
+            >
+              <AppIcon v-if="!uploadSubmitting" name="send" size="sm" />立即上报
+            </el-button>
+          </template>
+        </template>
+
+        <div v-if="uploadLoading && !uploadStatus" class="overview-upload__state">
+          <StatePanel type="loading" title="正在读取上报状态" />
+        </div>
+
+        <StatePanel
+          v-else-if="uploadError && !uploadStatus"
+          class="overview-upload__state"
+          type="error"
+          title="上报状态加载失败"
+          :description="uploadError"
+          action-label="重试"
+          @action="fetchUploadStatus"
+        />
+
+        <template v-else-if="uploadStatus">
+          <div v-if="uploadError" class="inline-banner inline-banner--warning overview-upload__banner" role="alert">
+            <AppIcon name="warning" size="sm" />
+            <div class="inline-banner__body">刷新失败：{{ uploadError }}。当前显示上次读取的状态。</div>
+            <div class="inline-banner__actions">
+              <button type="button" class="row-action row-action--accent" :disabled="uploadLoading" @click="fetchUploadStatus">
+                <AppIcon name="refresh" size="xs" :spin="uploadLoading" />重试
+              </button>
+            </div>
+          </div>
+
+          <dl class="overview-upload__facts">
+            <div class="overview-upload__fact">
+              <dt>最近成功</dt>
+              <dd class="numeric">{{ formatDateTime(uploadStatus.lastSuccessAt) }}</dd>
+            </div>
+            <div class="overview-upload__fact">
+              <dt>最近失败</dt>
+              <dd class="numeric">{{ uploadStatus.lastError ? formatDateTime(uploadStatus.lastAttemptAt) : '—' }}</dd>
+            </div>
+            <div class="overview-upload__fact">
+              <dt>下次上报</dt>
+              <dd class="numeric">{{ formatDateTime(uploadStatus.nextScheduledAt) }}</dd>
+            </div>
+            <div class="overview-upload__fact">
+              <dt>上报周期</dt>
+              <dd class="numeric">{{ uploadStatus.intervalMinutes }} 分钟</dd>
+            </div>
+            <div class="overview-upload__fact">
+              <dt>归档文件</dt>
+              <dd class="numeric">{{ uploadStatus.archiveCount }} 个</dd>
+            </div>
+            <div
+              class="overview-upload__fact overview-upload__fact--wide"
+              :class="{ 'is-error': Boolean(uploadStatus.lastError) }"
+            >
+              <dt>失败原因</dt>
+              <dd>{{ uploadStatus.lastError || '—' }}</dd>
+            </div>
+          </dl>
+
+          <p v-if="!uploadStatus.configured || !uploadStatus.available" class="overview-upload__hint">
+            {{ uploadStatus.configured ? '数据上报不可用。' : '未配置数据上报，请在服务端配置文件中设置。' }}
+          </p>
+        </template>
+      </ContentCard>
+
+      <div class="overview-grid" :class="{ 'overview-grid--single': !distributionEnabled }">
         <ContentCard class="overview-card overview-counters" title="生产计数">
           <template #actions>
             <span v-if="activeCounters.length" class="badge badge--accent">
@@ -321,7 +480,7 @@ onBeforeUnmount(() => {
             type="empty"
             icon="counters"
             title="暂无进行中的计数"
-            action-label="启动计数"
+            :action-label="distributionEnabled ? '启动计数' : undefined"
             @action="router.push('/production-counters')"
           />
 
@@ -331,7 +490,6 @@ onBeforeUnmount(() => {
               :key="item.pid"
               type="button"
               class="counter-mini"
-              :aria-label="`查看 ${item.pid} 的生产计数`"
               @click="router.push('/production-counters')"
             >
               <div class="counter-mini__head">
@@ -359,7 +517,7 @@ onBeforeUnmount(() => {
           </div>
         </ContentCard>
 
-        <ContentCard class="overview-card overview-device" title="设备接入">
+        <ContentCard v-if="distributionEnabled" class="overview-card overview-device" title="设备接入">
           <template #actions>
             <span class="badge" :class="`badge--${serviceStatus.tone}`">
               <span class="badge__dot" aria-hidden="true" />{{ serviceStatus.label }}

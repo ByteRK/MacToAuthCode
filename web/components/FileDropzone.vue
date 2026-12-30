@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import AppIcon from './AppIcon.vue'
+import type { AppIconName } from './icons'
 
 const props = withDefaults(
   defineProps<{
@@ -9,8 +10,11 @@ const props = withDefaults(
     file?: File | null
     /** Optional test hook for the native file input; the root accepts fallthrough attrs. */
     inputTestId?: string
+    /** Empty-state title; defaults keep the bulk-import Excel copy unchanged. */
+    title?: string
+    icon?: AppIconName
   }>(),
-  { hint: '', file: null, inputTestId: 'dropzone-input' },
+  { hint: '', file: null, inputTestId: 'dropzone-input', title: '选择 Excel 文件', icon: 'excel' },
 )
 
 const emit = defineEmits<{ change: [file: File | null] }>()
@@ -107,16 +111,16 @@ function removeFile() {
     />
 
     <label v-if="!file" :for="inputId" class="dropzone__empty" @click.prevent="openPicker">
-      <span class="dropzone__icon" aria-hidden="true"><AppIcon name="excel" size="lg" /></span>
+      <span class="dropzone__icon" aria-hidden="true"><AppIcon :name="icon" size="lg" /></span>
       <span class="dropzone__copy">
-        <strong>选择 Excel 文件</strong>
+        <strong>{{ title }}</strong>
         <span>点击选择，或将文件拖到此处</span>
       </span>
       <span v-if="hint" class="dropzone__hint">{{ hint }}</span>
     </label>
 
     <div v-else class="dropzone__file">
-      <span class="dropzone__icon dropzone__icon--file" aria-hidden="true"><AppIcon name="excel" size="lg" /></span>
+      <span class="dropzone__icon dropzone__icon--file" aria-hidden="true"><AppIcon :name="icon" size="lg" /></span>
       <div class="dropzone__file-copy">
         <strong class="dropzone__file-name" :title="file.name">{{ file.name }}</strong>
         <span class="dropzone__file-meta">{{ fileMeta }}</span>
